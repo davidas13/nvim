@@ -757,10 +757,20 @@ function M.repo_log()
         end
         api.nvim_set_current_win(pane.base_win)
         local graph = panel_module.create(graph_entries, function(_, entry)
+            local files = session.panels[2]
+            local row = 1
+            if files and api.nvim_win_is_valid(files.win) then
+                row = api.nvim_win_get_cursor(files.win)[1]
+            end
             selected.rev = entry.rev
             selected.file = nil
-            session.panels[2].refresh(commit_files())
-            diff.clear(pane)
+            local entries = commit_files()
+            files.refresh(entries)
+            if #entries == 0 then
+                diff.clear(pane)
+                return
+            end
+            files.select_index(math.min(row, #entries))
         end, nil, panel_opts(splits[1]))
         session.panels[1] = graph
         api.nvim_set_current_win(graph.win)
@@ -769,6 +779,9 @@ function M.repo_log()
             show_file { file = file }
         end, nil, panel_opts(splits[2]))
         session.panels[2] = files
+        if #files.entries > 0 then
+            files.select_index(1)
+        end
         if session.layout == "left" then
             for _, panel in ipairs(session.panels) do
                 api.nvim_win_set_width(panel.win, config.panel_width)

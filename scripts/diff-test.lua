@@ -64,11 +64,13 @@ write(prod .. "/sub/nested.txt", "prod nested\n")
 local hist_dir = base .. "/hist"
 vim.fn.mkdir(hist_dir, "p")
 write(hist_dir .. "/file.txt", "h1\n")
+write(hist_dir .. "/other.txt", "o1\n")
 run(
     "git init -q && git config user.email t@example.com && git config user.name t && git add . && git commit -qm one",
     hist_dir
 )
 write(hist_dir .. "/file.txt", "h2\n")
+write(hist_dir .. "/other.txt", "o2\n")
 run("git add . && git commit -qm two", hist_dir)
 write(hist_dir .. "/file.txt", "h3\n")
 
@@ -892,8 +894,65 @@ local function test_should_keep_single_panel_when_repo_log_has_file_argument()
     explorer_diff.close()
 end
 
+local function repo_log_base_buffer()
+    local tab = vim.api.nvim_get_current_tabpage()
+    local wins = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+        if vim.api.nvim_win_get_option(win, "diff") then
+            table.insert(wins, win)
+        end
+    end
+    table.sort(wins, function(a, b)
+        return vim.api.nvim_win_get_position(a)[2]
+            < vim.api.nvim_win_get_position(b)[2]
+    end)
+    return vim.api.nvim_win_get_buf(wins[1])
+end
+
+local function test_should_preview_first_file_when_repo_log_opens()
+    vim.cmd.cd(hist_dir)
+    local panels = explorer_diff.log()
+    local base = repo_log_base_buffer()
+    local first = panels[2].entries[1]
+    local expected = sources.at_rev(first.file, "git", panels[1].entries[1].rev)
+    eq(
+        table.concat(vim.api.nvim_buf_get_lines(base, 0, -1, false), "\n"),
+        expected,
+        "repo log open: preview first file"
+    )
+    explorer_diff.close()
+end
+
+local function test_should_keep_focused_row_when_commit_changes()
+    vim.cmd.cd(hist_dir)
+    local panels = explorer_diff.log()
+    panels[2].select_index(2)
+    local focused = panels[2].entries[2]
+    vim.api.nvim_win_set_cursor(panels[1].win, { 2, 0 })
+    vim.cmd.doautocmd "CursorMoved"
+    eq(
+        vim.api.nvim_win_get_cursor(panels[2].win)[1],
+        2,
+        "repo log commit change: row preserved"
+    )
+    eq(
+        panels[2].entries[2].file,
+        focused.file,
+        "repo log commit change: file preserved"
+    )
+    local base = repo_log_base_buffer()
+    eq(
+        table.concat(vim.api.nvim_buf_get_lines(base, 0, -1, false), "\n"),
+        sources.at_rev(focused.file, "git", panels[1].entries[2].rev),
+        "repo log commit change: preview follows row"
+    )
+    explorer_diff.close()
+end
+
 test_should_create_two_panels_when_repo_log_has_no_file_argument()
 test_should_refresh_file_panel_when_commit_focus_changes()
+test_should_preview_first_file_when_repo_log_opens()
+test_should_keep_focused_row_when_commit_changes()
 test_should_show_file_preview_when_commit_file_is_selected()
 test_should_toggle_layout_when_L_is_pressed()
 test_should_apply_configured_height_when_top_layout_is_active()

@@ -31,11 +31,14 @@ COMMANDS					*diff-commands*
 					argument, two panels open on the left. The first
 					lists the repository graph, and the second lists
 					files changed by the focused commit. Moving the
-					cursor in the graph refreshes the file panel.
-					Selecting a file shows it at that commit on the
-					left and the worktree version on the right. Press
-					K on a commit for its hash, author, date when
-					available, and description.
+					cursor in the graph refreshes the file panel and
+					previews its focused file. The focused row is kept
+					when the next commit still has that many files,
+					otherwise it moves to the last file. The preview
+					shows the file at that commit on the left and the
+					worktree version on the right. Press K on a commit
+					for its hash, author, date when available, and
+					description.
 
 :DiffMerge				Show conflicted files in a three-way view.
 					Columns are ours, base, and theirs. The ours
