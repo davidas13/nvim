@@ -163,6 +163,9 @@ function M.create(entries, on_select, on_cycle, opts)
         vim.wo[win].number = false
         vim.wo[win].relativenumber = false
         vim.wo[win].list = false
+        vim.wo[win].wrap = false
+        vim.wo[win].linebreak = false
+        vim.wo[win].breakindent = false
     end
     api.nvim_win_set_width(win, opts.width or 40)
     vim.bo[buf].bufhidden = "wipe"

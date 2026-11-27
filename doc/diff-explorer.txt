@@ -30,7 +30,9 @@ COMMANDS					*diff-commands*
 					bullet node. `┐` opens a branch group and `┘`
 					closes it. Corners use the same dash width as
 					commits. Connector-only rows are not shown. Log
-					panels hide line numbers and list markers. Branches
+					panels hide line numbers, list markers, and wrapping.
+					Long descriptions are clipped at the panel edge.
+					Branches
 					use `Type`, merges `Comment`, and lanes `Statement`. With a file argument, one
 					panel lists that file's history. Selecting a commit loads the file
 					at that revision as the baseline. Without an

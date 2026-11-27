@@ -506,6 +506,7 @@ eq(vim.bo[panel.buf].readonly, true, "panel: readonly")
 eq(vim.bo[panel.buf].modifiable, false, "panel: not modifiable")
 eq(vim.api.nvim_win_get_option(panel.win, "diff"), false, "panel: not in diff")
 eq(vim.wo[panel.win].winfixbuf, true, "panel: window fixed")
+eq(vim.wo[panel.win].wrap, true, "panel: wrap inherited outside DiffLog")
 assert(
     vim.api.nvim_win_get_position(panel.win)[2]
         < vim.api.nvim_win_get_position(pane.base_win)[2],
@@ -1056,6 +1057,12 @@ local function test_should_hide_decorations_when_repo_log_opens()
             "repo log panel: relativenumber hidden"
         )
         eq(vim.wo[panel.win].list, false, "repo log panel: list hidden")
+        eq(vim.wo[panel.win].wrap, false, "repo log panel: wrap disabled")
+        eq(
+            vim.wo[panel.win].linebreak,
+            false,
+            "repo log panel: linebreak disabled"
+        )
     end
     explorer_diff.close()
 end
@@ -1065,6 +1072,7 @@ local function test_should_hide_decorations_when_file_log_opens()
     local panel = explorer_diff.log(hist_dir .. "/file.txt")
     eq(vim.wo[panel.win].number, false, "file log panel: number hidden")
     eq(vim.wo[panel.win].list, false, "file log panel: list hidden")
+    eq(vim.wo[panel.win].wrap, false, "file log panel: wrap disabled")
     explorer_diff.close()
 end
 
