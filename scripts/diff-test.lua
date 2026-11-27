@@ -868,6 +868,22 @@ local function test_should_toggle_layout_when_L_is_pressed()
     explorer_diff.close()
 end
 
+local function test_should_apply_configured_height_when_top_layout_is_active()
+    explorer_diff.setup { panel_height = 3 }
+    vim.cmd.cd(hist_dir)
+    explorer_diff.log()
+    local panels = explorer_diff.set_layout()
+    for _, panel in ipairs(panels) do
+        eq(
+            vim.api.nvim_win_get_height(panel.win),
+            3,
+            "repo log top: configured panel height"
+        )
+    end
+    explorer_diff.close()
+    explorer_diff.setup { panel_height = 5 }
+end
+
 local function test_should_keep_single_panel_when_repo_log_has_file_argument()
     vim.cmd.cd(hist_dir)
     local panel = explorer_diff.log(hist_dir .. "/file.txt")
@@ -880,6 +896,7 @@ test_should_create_two_panels_when_repo_log_has_no_file_argument()
 test_should_refresh_file_panel_when_commit_focus_changes()
 test_should_show_file_preview_when_commit_file_is_selected()
 test_should_toggle_layout_when_L_is_pressed()
+test_should_apply_configured_height_when_top_layout_is_active()
 test_should_keep_single_panel_when_repo_log_has_file_argument()
 
 vim.cmd.cd(conflict_dir)

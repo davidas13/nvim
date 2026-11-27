@@ -138,6 +138,7 @@ that project only.
 	tree_indent		{ branch = 2, vertical = 3 }
 	page_size		100
 	panel_width		40
+	panel_height	5
 	tab_title		"Diff"
 	history_tab_title	"DiffHistory"
 	log_tab_title		"DiffLog"
@@ -147,7 +148,8 @@ that project only.
 	redirect_commands	table mapping command names to tab-safe commands
 
 `tree_indent.branch` sets the number of dash characters in `├──` and `└──`.
-`tree_indent.vertical` sets the spaces after `│`.
+`tree_indent.vertical` sets the spaces after `│`. `panel_height` sets the panel
+height in the top layout. The left layout keeps using `panel_width`.
 
 Set `page_size` to 0 to show every entry again. Pagination keeps only one page
 in the panel buffer. Directory scanning still walks every file before the view

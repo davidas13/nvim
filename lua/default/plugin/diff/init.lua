@@ -70,6 +70,7 @@ local config = {
     tree_indent = { branch = 1, vertical = 2 },
     page_size = 100,
     panel_width = 50,
+    panel_height = 5,
     tab_title = "Diff",
     history_tab_title = "DiffHistory",
     log_tab_title = "DiffLog",
@@ -154,6 +155,7 @@ function M.setup(opts)
         or config.tree_indent
     config.page_size = opts.page_size or config.page_size
     config.panel_width = opts.panel_width or config.panel_width
+    config.panel_height = opts.panel_height or config.panel_height
     config.tab_title = opts.tab_title or config.tab_title
     config.history_tab_title = opts.history_tab_title
         or config.history_tab_title
@@ -447,10 +449,7 @@ function M.rebalance(tab, source)
                 api.nvim_win_get_position(source)[1] - panel_row - 1
             )
         elseif not contains(group.panels, source) then
-            panel_height = math.min(
-                config.panel_width,
-                math.max(3, math.floor(vim.o.lines / 2))
-            )
+            panel_height = math.max(1, config.panel_height)
         end
         if panel_height then
             for _, win in ipairs(group.panels) do
@@ -786,10 +785,7 @@ function M.repo_log()
                 )
                 api.nvim_win_set_height(
                     panel.win,
-                    math.min(
-                        config.panel_width,
-                        math.max(6, math.floor(vim.o.lines / 3))
-                    )
+                    math.max(1, config.panel_height)
                 )
             end
         end
