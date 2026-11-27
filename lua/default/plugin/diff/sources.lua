@@ -300,30 +300,25 @@ local function render_graph(raw, style, indent, is_last)
     return table.concat(parts) .. " "
 end
 
-local function add_corner(graph, style, corner)
-    if not graph then
-        return graph
+local function add_corner(entry, style, corner)
+    if not entry.graph then
+        return
     end
-    local glyph = glyphs.get(style)
-    local trimmed = graph:gsub("%s+$", "")
-    local tail = trimmed:sub(-#corner)
-    if tail == corner then
-        return graph
+    if entry.corner == corner then
+        return
     end
-    if trimmed:sub(-#glyph.open) == glyph.open and corner == glyph.close then
-        return trimmed:sub(1, -#glyph.open - 1) .. glyph.close .. " "
+    local trimmed = entry.graph:gsub("%s+$", "")
+    if entry.corner then
+        local old = entry.corner
+        if trimmed:sub(-#old) == old then
+            trimmed = trimmed:sub(1, -#old - 1) .. corner
+        end
+    else
+        trimmed = trimmed .. corner
     end
-    if trimmed:sub(-#glyph.close) == glyph.close and corner == glyph.open then
-        return trimmed:sub(1, -#glyph.close - 1) .. glyph.open .. " "
-    end
-    local single = glyph.branch .. glyph.dash
-    if trimmed:sub(-#single) == single then
-        trimmed = trimmed:sub(1, -#single - 1)
-            .. glyph.branch
-            .. glyph.dash
-            .. glyph.dash
-    end
-    return trimmed .. corner .. " "
+    entry.graph = trimmed .. " "
+    entry.corner = corner
+    entry.label = entry.graph .. entry.rev .. "  " .. (entry.desc or "")
 end
 
 local function log_entry(
@@ -452,11 +447,9 @@ local function graph_entries(root, vcs, rel, file, style, indent)
             )
             table.insert(entries, last)
         elseif last and last.graph and line:find("\\", 1, true) then
-            last.graph = add_corner(last.graph, style, glyph.open)
-            last.label = last.graph .. last.rev .. "  " .. (last.desc or "")
+            add_corner(last, style, glyph.open)
         elseif last and last.graph and line:find("/", 1, true) then
-            last.graph = add_corner(last.graph, style, glyph.close)
-            last.label = last.graph .. last.rev .. "  " .. (last.desc or "")
+            add_corner(last, style, glyph.close)
         end
     end
     return entries

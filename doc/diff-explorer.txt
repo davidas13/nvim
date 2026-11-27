@@ -28,7 +28,8 @@ COMMANDS					*diff-commands*
 					glyphs follow `tree_style` and `tree_indent`, so
 					commits render like folder entries. There is no
 					bullet node. `┐` opens a branch group and `┘`
-					closes it. Connector-only rows are not shown. Log
+					closes it. Corners use the same dash width as
+					commits. Connector-only rows are not shown. Log
 					panels hide line numbers and list markers. Branches
 					use `Type`, merges `Comment`, and lanes `Statement`. With a file argument, one
 					panel lists that file's history. Selecting a commit loads the file
