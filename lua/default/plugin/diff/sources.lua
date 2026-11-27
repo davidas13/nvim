@@ -236,6 +236,191 @@ function M.history(file, vcs)
     return entries
 end
 
+local GRAPH_GLYPHS = {
+    ["*"] = "●",
+    ["@"] = "◉",
+    ["o"] = "○",
+    ["|"] = "│",
+    ["/"] = "╱",
+    ["\\"] = "╲",
+    ["_"] = "─",
+    [":"] = "│",
+}
+
+local function unicode_graph(raw)
+    return raw:gsub(".", function(char)
+        return GRAPH_GLYPHS[char] or char
+    end)
+end
+
+local function log_entry(file, rel, prefix, rev, full, date, author, desc)
+    local lines = {
+        "commit  " .. full,
+        "rev     " .. rev,
+        "author  " .. author,
+    }
+    if date ~= "" then
+        table.insert(lines, "date    " .. date)
+    end
+    if desc ~= "" then
+        table.insert(lines, "")
+        table.insert(lines, desc)
+    end
+    return {
+        file = file,
+        rel = rel,
+        rev = rev,
+        full = full,
+        status = rev,
+        label = prefix .. rev .. "  " .. desc,
+        graph = prefix,
+        graph_hl = "DiffLogGraph",
+        tooltip = lines,
+    }
+end
+
+local function append_path(args, rel)
+    if rel and rel ~= "" then
+        table.insert(args, "--")
+        table.insert(args, rel)
+    end
+end
+
+local function graph_entries(root, vcs, rel, file)
+    local entries = {}
+    local args
+    if vcs == "git" then
+        args = {
+            "git",
+            "log",
+            "--graph",
+            "--format=%h|%H|%ad|%an|%s",
+            "--date=short",
+            "--color=never",
+        }
+        if rel and rel ~= "" then
+            table.insert(args, "--follow")
+        end
+        append_path(args, rel)
+    elseif vcs == "hg" then
+        args = {
+            "hg",
+            "log",
+            "-G",
+            "--color",
+            "never",
+            "-T",
+            "{rev}:{node|short}|{node}|{date|shortdate}|{author}|{desc|firstline}\n",
+        }
+        if rel and rel ~= "" then
+            table.insert(args, "-f")
+        end
+        append_path(args, rel)
+    else
+        local template = "change_id.short() \"|\" commit_id.short() \"|\""
+            .. " author.name() \"|\" description.first_line() \"\\n\""
+        args = { "jj", "log", "--no-pager", "--color=never", "-T", template }
+        append_path(args, rel)
+    end
+    local text = output(args, root)
+    for line in vim.gsplit(text, "\n", { plain = true }) do
+        local start, rev, full, date, author, desc
+        if vcs == "git" then
+            start, rev, full, date, author, desc =
+                line:match "()(%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
+        elseif vcs == "hg" then
+            start, rev, full, date, author, desc =
+                line:match "()(%d+:%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
+        else
+            start, rev, full, author, desc =
+                line:match "()(%a+)|(%x+)|([^|]*)|(.*)$"
+        end
+        if start then
+            table.insert(
+                entries,
+                log_entry(
+                    file or "",
+                    rel or "",
+                    unicode_graph(line:sub(1, start - 1)),
+                    rev,
+                    full,
+                    date or "",
+                    author,
+                    desc
+                )
+            )
+        end
+    end
+    return entries
+end
+
+function M.log_graph(file, vcs)
+    local rel = M.relative(file, vcs)
+    local root = M.root(file, vcs)
+    if not rel or not root then
+        return {}
+    end
+    return graph_entries(root, vcs, rel, file)
+end
+
+function M.repo_log_graph(vcs)
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root then
+        return {}
+    end
+    return graph_entries(root, vcs, nil)
+end
+
+function M.commit_files(rev, vcs)
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root or not rev or rev == "" then
+        return {}
+    end
+    local text
+    if vcs == "git" then
+        text = output({
+            "git",
+            "show",
+            "--format=",
+            "--name-status",
+            "--first-parent",
+            rev,
+        }, root)
+    elseif vcs == "hg" then
+        text = output({ "hg", "status", "--change", rev }, root)
+    else
+        text = output({ "jj", "diff", "--no-pager", "-s", "-r", rev }, root)
+    end
+    local entries = {}
+    for line in vim.gsplit(text, "\n", { plain = true }) do
+        local code, path
+        if vcs == "git" then
+            local fields = vim.split(line, "\t", { plain = true })
+            if #fields >= 2 then
+                code, path = fields[1], fields[#fields]
+            end
+        else
+            code, path = line:match "^(%a+)%s+(.+)$"
+        end
+        if code and path and path ~= "" then
+            if path:find(" => ", 1, true) then
+                path = vim.split(path, " => ", { plain = true })[2]
+            end
+            path = vim.trim(path)
+            table.insert(entries, {
+                file = normalize(root .. "/" .. path),
+                rel = path,
+                rev = rev,
+                status = code:sub(1, 1),
+                label = code:sub(1, 1) .. "  " .. path,
+            })
+        end
+    end
+    return entries
+end
+
 local function split_conflict(text)
     local ours, base, theirs = {}, {}, {}
     local mode

@@ -24,6 +24,14 @@ COMMANDS					*diff-commands*
 					lists revisions. Selecting one loads that
 					revision as the baseline.
 
+:DiffLog [file]				Show the same file history as a Unicode graph.
+					The panel draws branch lines and commit nodes with
+					theme colors. Selecting a commit loads the file at
+					that revision as the baseline. Press K on a commit
+					to see its hash, author, date when available, and
+					description. Without a file argument, the current
+					buffer is used.
+
 :DiffMerge				Show conflicted files in a three-way view.
 					Columns are ours, base, and theirs. The ours
 					buffer is the real file. Write it to resolve.
@@ -122,6 +130,7 @@ that project only.
 	panel_width		40
 	tab_title		"Diff"
 	history_tab_title	"DiffHistory"
+	log_tab_title		"DiffLog"
 	merge_tab_title		"DiffMerge"
 	diff_files_tab_title	"DiffFiles"
 	diff_dirs_tab_title	"DiffDirs"

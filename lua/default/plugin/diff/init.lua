@@ -72,6 +72,7 @@ local config = {
     panel_width = 50,
     tab_title = "Diff",
     history_tab_title = "DiffHistory",
+    log_tab_title = "DiffLog",
     merge_tab_title = "DiffMerge",
     diff_files_tab_title = "DiffFiles",
     diff_dirs_tab_title = "DiffDirs",
@@ -156,6 +157,7 @@ function M.setup(opts)
     config.tab_title = opts.tab_title or config.tab_title
     config.history_tab_title = opts.history_tab_title
         or config.history_tab_title
+    config.log_tab_title = opts.log_tab_title or config.log_tab_title
     config.merge_tab_title = opts.merge_tab_title or config.merge_tab_title
     config.diff_files_tab_title = opts.diff_files_tab_title
         or config.diff_files_tab_title
@@ -599,7 +601,7 @@ function M.open(args)
     return session.panel
 end
 
-function M.file_history(args)
+local function log_view(args, use_graph)
     local config_snapshot = apply_project_config()
     local file = vim.trim(tostring(args or ""))
     if file == "" then
@@ -636,8 +638,10 @@ function M.file_history(args)
         mark_no_lsp(pane.base_buf)
     end
     api.nvim_set_current_win(pane.base_win)
+    local entries = use_graph and sources.log_graph(file, vcs)
+        or sources.history(file, vcs)
     session.panel = panel_module.create(
-        sources.history(file, vcs),
+        entries,
         function(_, entry)
             pcall(show, entry)
         end,
@@ -659,12 +663,21 @@ function M.file_history(args)
         pcall(show, session.panel.entries[1])
     end
     diff.equalize_wins(pane.base_win, pane.work_win, config.panel_width)
-    set_tab_title(pane.tab, titled(config.history_tab_title, args))
+    local title = use_graph and config.log_tab_title or config.history_tab_title
+    set_tab_title(pane.tab, titled(title, args))
     views[pane.tab] = session
     block_diff_tab(pane.tab)
     api.nvim_set_current_win(session.panel.win)
     config = config_snapshot
     return session.panel
+end
+
+function M.file_history(args)
+    return log_view(args, false)
+end
+
+function M.log(args)
+    return log_view(args, true)
 end
 
 function M.merge(args)
@@ -1023,6 +1036,9 @@ end, {
 })
 vim.api.nvim_create_user_command("DiffHistory", function(opts)
     M.file_history(opts.args)
+end, { nargs = "?", complete = "file" })
+vim.api.nvim_create_user_command("DiffLog", function(opts)
+    M.log(opts.args)
 end, { nargs = "?", complete = "file" })
 vim.api.nvim_create_user_command("DiffMerge", function()
     M.merge()

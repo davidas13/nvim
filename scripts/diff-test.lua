@@ -167,6 +167,74 @@ assert(#hg_history >= 1, "hg history: commits listed")
 local jj_history = sources.history(jj_dir .. "/file.txt", "jj")
 assert(#jj_history >= 1, "jj history: commits listed")
 
+local function test_should_return_unicode_graph_entries_when_git_file_has_history()
+    local entries = sources.log_graph(hist_dir .. "/file.txt", "git")
+    assert(#entries >= 2, "git log graph: commits listed")
+    local entry = entries[1]
+    assert(entry.graph and entry.graph ~= "", "git log graph: prefix present")
+    assert(entry.graph:find("●", 1, true), "git log graph: unicode node")
+    assert(entry.rev and entry.full, "git log graph: revisions present")
+    assert(
+        entry.tooltip and #entry.tooltip >= 3,
+        "git log graph: tooltip lines"
+    )
+end
+
+local function test_should_return_unicode_graph_entries_when_hg_file_has_history()
+    local entries = sources.log_graph(hg_dir .. "/file.txt", "hg")
+    assert(#entries >= 1, "hg log graph: commits listed")
+    local graph = entries[1].graph or ""
+    assert(
+        graph:find("◉", 1, true) or graph:find("○", 1, true),
+        "hg log graph: unicode node"
+    )
+    assert(entries[1].tooltip, "hg log graph: tooltip lines")
+end
+
+local function test_should_return_unicode_graph_entries_when_jj_file_has_history()
+    local entries = sources.log_graph(jj_dir .. "/file.txt", "jj")
+    assert(#entries >= 1, "jj log graph: commits listed")
+    local graph = entries[1].graph or ""
+    assert(
+        graph:find("◉", 1, true) or graph:find("○", 1, true),
+        "jj log graph: unicode node"
+    )
+    assert(entries[1].tooltip, "jj log graph: tooltip lines")
+end
+
+test_should_return_unicode_graph_entries_when_git_file_has_history()
+test_should_return_unicode_graph_entries_when_hg_file_has_history()
+test_should_return_unicode_graph_entries_when_jj_file_has_history()
+
+local function test_should_return_repo_graph_when_no_file_is_given()
+    vim.cmd.cd(hist_dir)
+    local entries = sources.repo_log_graph "git"
+    assert(#entries >= 2, "repo log graph: git commits listed")
+    assert(entries[1].graph ~= "", "repo log graph: prefix present")
+    vim.cmd.cd(hg_dir)
+    assert(#sources.repo_log_graph "hg" >= 1, "repo log graph: hg commits")
+    vim.cmd.cd(jj_dir)
+    assert(#sources.repo_log_graph "jj" >= 1, "repo log graph: jj commits")
+end
+
+local function test_should_return_changed_files_when_commit_is_selected()
+    vim.cmd.cd(hist_dir)
+    local git_files = sources.commit_files(git_history[1].rev, "git")
+    assert(#git_files >= 1, "commit files: git paths listed")
+    eq(git_files[1].status, "M", "commit files: git status")
+    vim.cmd.cd(hg_dir)
+    local hg_files = sources.commit_files(hg_history[1].rev, "hg")
+    assert(#hg_files >= 1, "commit files: hg paths listed")
+    vim.cmd.cd(jj_dir)
+    assert(
+        #sources.commit_files(jj_history[1].rev, "jj") >= 1,
+        "commit files: jj paths listed"
+    )
+end
+
+test_should_return_repo_graph_when_no_file_is_given()
+test_should_return_changed_files_when_commit_is_selected()
+
 local conflicts = sources.conflicts(conflict_dir .. "/f.txt", "git")
 assert(#conflicts >= 1, "conflicts: files listed")
 local ours, base_side, theirs =
@@ -689,6 +757,46 @@ eq(
 )
 explorer_diff.close()
 
+local function test_should_show_commit_details_when_log_tooltip_requested()
+    vim.cmd.cd(hist_dir)
+    local panel = explorer_diff.log(hist_dir .. "/file.txt")
+    local tab = vim.api.nvim_get_current_tabpage()
+    local title = vim.fn.gettabvar(
+        vim.api.nvim_tabpage_get_number(tab),
+        "diffexplorer_title",
+        ""
+    )
+    assert(vim.startswith(title, "DiffLog "), "log: tab title")
+    assert(#panel.entries >= 2, "log: panel entries")
+    vim.api.nvim_set_current_win(panel.win)
+    vim.api.nvim_win_set_cursor(panel.win, { 1, 0 })
+    local tooltip_callback
+    for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(panel.buf, "n")) do
+        if mapping.lhs == "K" then
+            tooltip_callback = mapping.callback
+        end
+    end
+    assert(tooltip_callback, "log tooltip: K mapped")
+    tooltip_callback()
+    local tip
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.api.nvim_win_get_config(win).relative ~= "" then
+            tip = win
+        end
+    end
+    assert(tip, "log tooltip: float opened")
+    local lines =
+        vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(tip), 0, -1, false)
+    assert(
+        table.concat(lines, "\n"):find("commit  ", 1, true),
+        "log tooltip: commit detail"
+    )
+    vim.api.nvim_win_close(tip, true)
+    explorer_diff.close()
+end
+
+test_should_show_commit_details_when_log_tooltip_requested()
+
 vim.cmd.cd(conflict_dir)
 local merge_panel = explorer_diff.merge()
 local merge_tab = vim.api.nvim_get_current_tabpage()
@@ -927,6 +1035,12 @@ explorer_diff.close()
 eq(vim.fn.exists ":DiffToggle", 2, "toggle alias: exists")
 eq(vim.fn.exists ":Diff", 2, "rename: Diff exists")
 eq(vim.fn.exists ":DiffHistory", 2, "rename: DiffHistory exists")
+
+local function test_should_register_difflog_command_when_plugin_loads()
+    eq(vim.fn.exists ":DiffLog", 2, "command: DiffLog exists")
+end
+
+test_should_register_difflog_command_when_plugin_loads()
 eq(vim.fn.exists ":DiffExplorer", 0, "rename: old command gone")
 eq(vim.fn.exists ":DiffNextPage", 2, "pagination: next page command")
 eq(vim.fn.exists ":DiffPrevPage", 2, "pagination: prev page command")

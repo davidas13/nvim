@@ -3,6 +3,9 @@ local api = vim.api
 local M = {}
 
 local HEADER_NS = api.nvim_create_namespace "diff_sticky"
+local LOG_NS = api.nvim_create_namespace "diff_log"
+
+api.nvim_set_hl(0, "DiffLogGraph", { link = "Directory" })
 
 local GLYPHS = {
     unicode = {
@@ -189,16 +192,24 @@ function M.create(entries, on_select, on_cycle, opts)
             return
         end
         close_tooltip()
+        local lines = item.entry and item.entry.tooltip or { item.rel }
+        if not lines or #lines == 0 then
+            return
+        end
+        local width = 1
+        for _, line in ipairs(lines) do
+            width = math.max(width, #line)
+        end
         local tip_buf = api.nvim_create_buf(false, true)
-        api.nvim_buf_set_lines(tip_buf, 0, -1, false, { item.rel })
+        api.nvim_buf_set_lines(tip_buf, 0, -1, false, lines)
         vim.bo[tip_buf].bufhidden = "wipe"
         vim.bo[tip_buf].modifiable = false
         panel.tooltip_win = api.nvim_open_win(tip_buf, false, {
             relative = "cursor",
             row = 1,
             col = 0,
-            width = math.max(#item.rel, 1),
-            height = 1,
+            width = width,
+            height = #lines,
             border = "rounded",
             focusable = false,
             style = "minimal",
@@ -259,11 +270,24 @@ function M.create(entries, on_select, on_cycle, opts)
         vim.bo[buf].modifiable = false
 
         api.nvim_buf_clear_namespace(buf, HEADER_NS, 0, -1)
+        api.nvim_buf_clear_namespace(buf, LOG_NS, 0, -1)
         for index, label in ipairs(header_labels) do
             api.nvim_buf_set_extmark(buf, HEADER_NS, index - 1, 0, {
                 end_col = #label,
                 hl_group = "Comment",
             })
+        end
+        for index, item in ipairs(panel.view_items) do
+            if item.graph and item.graph_hl and item.graph ~= "" then
+                api.nvim_buf_add_highlight(
+                    buf,
+                    LOG_NS,
+                    item.graph_hl,
+                    row_for_item(index) - 1,
+                    0,
+                    #item.graph
+                )
+            end
         end
     end
 
