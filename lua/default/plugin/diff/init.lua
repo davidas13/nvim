@@ -655,7 +655,8 @@ local function log_view(args, use_graph)
         mark_no_lsp(pane.base_buf)
     end
     api.nvim_set_current_win(pane.base_win)
-    local entries = use_graph and sources.log_graph(file, vcs)
+    local entries = use_graph
+            and sources.log_graph(file, vcs, config.tree_style)
         or sources.history(file, vcs)
     session.panel = panel_module.create(
         entries,
@@ -702,7 +703,7 @@ function M.repo_log()
         config = config_snapshot
         return
     end
-    local graph_entries = sources.repo_log_graph(vcs)
+    local graph_entries = sources.repo_log_graph(vcs, config.tree_style)
     if #graph_entries == 0 then
         vim.notify("Diff: no commits", vim.log.levels.WARN)
         config = config_snapshot
@@ -816,7 +817,7 @@ function M.repo_log()
     end
 
     session.refresh_panel = function()
-        graph_entries = sources.repo_log_graph(vcs)
+        graph_entries = sources.repo_log_graph(vcs, config.tree_style)
         if session.panels[1] then
             session.panels[1].refresh(graph_entries)
         end

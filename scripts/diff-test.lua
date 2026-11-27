@@ -244,11 +244,27 @@ local function test_should_render_branch_junctions_when_graph_has_merge()
         table.insert(labels, entry.graph)
     end
     local text = table.concat(labels, "\n")
-    assert(text:find("├─╮", 1, true), "graph glyphs: branch junction")
-    assert(text:find("╰─╯", 1, true), "graph glyphs: merge junction")
+    assert(text:find("├─", 1, true), "graph glyphs: branch junction")
+    assert(text:find("└─", 1, true), "graph glyphs: merge junction")
 end
 
 test_should_render_branch_junctions_when_graph_has_merge()
+
+local function test_should_use_ascii_glyphs_when_tree_style_is_ascii()
+    explorer_diff.setup { tree_style = "ascii" }
+    vim.cmd.cd(merge_graph_dir)
+    local labels = {}
+    for _, entry in ipairs(sources.repo_log_graph("git", "ascii")) do
+        table.insert(labels, entry.graph)
+    end
+    local text = table.concat(labels, "\n")
+    assert(text:find("*", 1, true), "ascii graph: node glyph")
+    assert(text:find("+-", 1, true), "ascii graph: branch junction")
+    assert(text:find("`-", 1, true), "ascii graph: merge junction")
+    explorer_diff.setup { tree_style = "unicode" }
+end
+
+test_should_use_ascii_glyphs_when_tree_style_is_ascii()
 test_should_return_changed_files_when_commit_is_selected()
 
 local conflicts = sources.conflicts(conflict_dir .. "/f.txt", "git")

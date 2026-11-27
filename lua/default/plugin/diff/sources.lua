@@ -1,3 +1,5 @@
+local glyphs = require "default.plugin.diff.glyphs"
+
 local M = {}
 
 local MARKS = { ".jj", ".git", ".hg" }
@@ -236,31 +238,46 @@ function M.history(file, vcs)
     return entries
 end
 
-local GRAPH_GLYPHS = {
-    ["*"] = "•",
-    ["@"] = "•",
-    ["o"] = "•",
-    ["|"] = "│",
-    ["/"] = "╯",
-    ["\\"] = "╮",
-    ["_"] = "─",
-    [":"] = "│",
-}
+local function graph_map(style)
+    local glyph = glyphs.get(style)
+    return {
+        ["*"] = glyph.node,
+        ["@"] = glyph.node,
+        ["o"] = glyph.node,
+        ["|"] = glyph.vertical,
+        ["/"] = glyph.last,
+        ["\\"] = glyph.branch,
+        ["_"] = glyph.dash,
+        [":"] = glyph.vertical,
+    }
+end
 
-local function join_graph(out, pattern, replacement)
+local function join_graph(out, pair, replacement)
+    local pattern = vim.pesc(pair) .. "(%s+)"
     out = out:gsub(pattern, function(spaces)
         return replacement .. spaces:sub(2)
     end)
-    return out:gsub(pattern:gsub("%%s%+", ""), replacement)
+    return out:gsub(vim.pesc(pair), replacement)
 end
 
-local function unicode_graph(raw)
+local function render_graph(raw, style)
+    local glyph = glyphs.get(style)
+    local map = graph_map(style)
     local out = raw:gsub(".", function(char)
-        return GRAPH_GLYPHS[char] or char
+        return map[char] or char
     end)
-    out = join_graph(out, "│╮(%s+)", "├─╮")
-    out = join_graph(out, "│╯(%s+)", "╰─╯")
-    out = join_graph(out, "•(%s+)╮", "╭─╮")
+    out = join_graph(
+        out,
+        glyph.vertical .. glyph.branch,
+        glyph.branch .. glyph.dash
+    )
+    out =
+        join_graph(out, glyph.vertical .. glyph.last, glyph.last .. glyph.dash)
+    out = join_graph(
+        out,
+        glyph.node .. " " .. glyph.branch,
+        glyph.branch .. glyph.dash
+    )
     return out
 end
 
@@ -297,7 +314,7 @@ local function append_path(args, rel)
     end
 end
 
-local function graph_entries(root, vcs, rel, file)
+local function graph_entries(root, vcs, rel, file, style)
     local entries = {}
     local args
     if vcs == "git" then
@@ -352,7 +369,7 @@ local function graph_entries(root, vcs, rel, file)
                 log_entry(
                     file or "",
                     rel or "",
-                    unicode_graph(line:sub(1, start - 1)),
+                    render_graph(line:sub(1, start - 1), style),
                     rev,
                     full,
                     date or "",
@@ -361,7 +378,7 @@ local function graph_entries(root, vcs, rel, file)
                 )
             )
         elseif line:match "[*|\\/:@_]" then
-            local graph = unicode_graph(line)
+            local graph = render_graph(line, style)
             table.insert(entries, {
                 file = "",
                 rel = "",
@@ -375,22 +392,22 @@ local function graph_entries(root, vcs, rel, file)
     return entries
 end
 
-function M.log_graph(file, vcs)
+function M.log_graph(file, vcs, style)
     local rel = M.relative(file, vcs)
     local root = M.root(file, vcs)
     if not rel or not root then
         return {}
     end
-    return graph_entries(root, vcs, rel, file)
+    return graph_entries(root, vcs, rel, file, style)
 end
 
-function M.repo_log_graph(vcs)
+function M.repo_log_graph(vcs, style)
     local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
     local root = M.root(probe, vcs)
     if not root then
         return {}
     end
-    return graph_entries(root, vcs, nil)
+    return graph_entries(root, vcs, nil, nil, style)
 end
 
 function M.commit_files(rev, vcs)

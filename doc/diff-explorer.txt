@@ -24,10 +24,10 @@ COMMANDS					*diff-commands*
 					lists revisions. Selecting one loads that
 					revision as the baseline.
 
-:DiffLog [file]				Show a Unicode commit graph for git, hg, or
-					jj. Graph lines use `•`, `│`, `─`, `├`, `╭`, `╮`,
-					`╰`, and `╯`. With a file argument, one panel lists that
-					file's history. Selecting a commit loads the file
+:DiffLog [file]				Show a commit graph for git, hg, or jj. Graph
+					glyphs follow `tree_style`, so they match the
+					folder tree. With a file argument, one panel
+					lists that file's history. Selecting a commit loads the file
 					at that revision as the baseline. Without an
 					argument, two panels open on the left. The first
 					lists the repository graph, and the second lists
@@ -152,8 +152,9 @@ that project only.
 	redirect_commands	table mapping command names to tab-safe commands
 
 `tree_indent.branch` sets the number of dash characters in `├──` and `└──`.
-`tree_indent.vertical` sets the spaces after `│`. `panel_height` sets the panel
-height in the top layout. The left layout keeps using `panel_width`.
+`tree_indent.vertical` sets the spaces after `│`. `tree_style` also selects the
+glyphs for the DiffLog graph. `panel_height` sets the panel height in the top
+layout. The left layout keeps using `panel_width`.
 
 Set `page_size` to 0 to show every entry again. Pagination keeps only one page
 in the panel buffer. Directory scanning still walks every file before the view

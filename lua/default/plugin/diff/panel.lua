@@ -1,4 +1,5 @@
 local api = vim.api
+local glyphs = require "default.plugin.diff.glyphs"
 
 local M = {}
 
@@ -7,30 +8,15 @@ local LOG_NS = api.nvim_create_namespace "diff_log"
 
 api.nvim_set_hl(0, "DiffLogGraph", { link = "Directory" })
 
-local GLYPHS = {
-    unicode = {
-        branch_char = "├",
-        last_char = "└",
-        vertical_char = "│",
-        dash = "─",
-    },
-    ascii = {
-        branch_char = "+",
-        last_char = "`",
-        vertical_char = "|",
-        dash = "-",
-    },
-}
-
 local function make_glyphs(style, indent)
-    local glyph = GLYPHS[style] or GLYPHS.unicode
+    local glyph = glyphs.get(style)
     local branch = math.max(1, indent.branch or 2)
     local vertical = math.max(1, indent.vertical or 3)
     local line = string.rep(glyph.dash, branch)
     return {
-        branch = glyph.branch_char .. line .. " ",
-        last = glyph.last_char .. line .. " ",
-        vertical = glyph.vertical_char .. string.rep(" ", vertical),
+        branch = glyph.branch .. line .. " ",
+        last = glyph.last .. line .. " ",
+        vertical = glyph.vertical .. string.rep(" ", vertical),
         blank = string.rep(" ", vertical + 1),
     }
 end
