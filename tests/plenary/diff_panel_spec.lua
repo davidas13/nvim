@@ -177,4 +177,163 @@ describe("diff panel", function()
             "line under the cursor after previous-file key"
         )
     end)
+
+    it(
+        "should place the panel above the diff windows when layout is toggled",
+        function()
+            open_tree(3)
+            vim.cmd "DiffLayout"
+            local panel_row = vim.api.nvim_win_get_position(panel.win)[1]
+            local diff_row =
+                vim.api.nvim_win_get_position(panel.session.wins[1])[1]
+            assert.is_true(diff_row > panel_row, "diff window below the panel")
+            assert.are.equal(
+                0,
+                vim.api.nvim_win_get_position(panel.win)[2],
+                "panel spans the full width"
+            )
+        end
+    )
+
+    it("should restore the side layout when L is pressed twice", function()
+        open_tree(3)
+        vim.cmd.normal "L"
+        vim.cmd.normal "L"
+        assert.is_true(
+            vim.api.nvim_win_get_position(panel.session.wins[1])[2] > 0,
+            "diff window to the right of the panel"
+        )
+    end)
+
+    it(
+        "should ignore window close commands when a Diff tab is focused",
+        function()
+            open_tree(3)
+            local before = #vim.api.nvim_list_wins()
+            local keys =
+                vim.api.nvim_replace_termcodes("<C-w>c", true, false, true)
+            vim.api.nvim_feedkeys(keys, "x", false)
+            assert.are.equal(
+                before,
+                #vim.api.nvim_list_wins(),
+                "window count after ctrl-w c"
+            )
+        end
+    )
+
+    it(
+        "should keep the panel in place when a layout window key is pressed",
+        function()
+            open_tree(3)
+            local before = vim.api.nvim_win_get_position(panel.win)
+            local keys =
+                vim.api.nvim_replace_termcodes("<C-w>L", true, false, true)
+            vim.api.nvim_feedkeys(keys, "x", false)
+            local after = vim.api.nvim_win_get_position(panel.win)
+            assert.are.equal(before[1], after[1], "panel row after ctrl-w L")
+            assert.are.equal(before[2], after[2], "panel column after ctrl-w L")
+        end
+    )
+
+    local function feed_window_key(key)
+        local keys =
+            vim.api.nvim_replace_termcodes("<C-w>" .. key, true, false, true)
+        vim.api.nvim_feedkeys(keys, "x", false)
+    end
+
+    it("should move focus right when ctrl-w l is pressed", function()
+        open_tree(3)
+        local before = vim.api.nvim_get_current_win()
+        feed_window_key "l"
+        assert.is_true(
+            vim.api.nvim_get_current_win() ~= before,
+            "current window after ctrl-w l"
+        )
+        feed_window_key "h"
+        assert.are.equal(
+            before,
+            vim.api.nvim_get_current_win(),
+            "current window after ctrl-w h"
+        )
+    end)
+
+    it("should move focus down when ctrl-w j is pressed", function()
+        open_tree(3)
+        vim.cmd "DiffLayout"
+        vim.api.nvim_set_current_win(panel.win)
+        local before = vim.api.nvim_get_current_win()
+        feed_window_key "j"
+        assert.is_true(
+            vim.api.nvim_get_current_win() ~= before,
+            "current window after ctrl-w j"
+        )
+        feed_window_key "k"
+        assert.are.equal(
+            before,
+            vim.api.nvim_get_current_win(),
+            "current window after ctrl-w k"
+        )
+    end)
+
+    it(
+        "should keep a resized panel height when rebalancing a top layout",
+        function()
+            open_tree(3)
+            vim.cmd "DiffLayout"
+            vim.api.nvim_set_current_win(panel.win)
+            local before = vim.api.nvim_win_get_height(panel.win)
+            local up =
+                vim.api.nvim_replace_termcodes("<C-Up>", true, false, true)
+            vim.api.nvim_feedkeys(up, "x", false)
+            local resized = vim.api.nvim_win_get_height(panel.win)
+            assert.is_true(resized > before, "panel height after ctrl-up")
+            diff.rebalance(vim.api.nvim_get_current_tabpage(), panel.win)
+            assert.are.equal(
+                resized,
+                vim.api.nvim_win_get_height(panel.win),
+                "panel height after rebalance"
+            )
+        end
+    )
+
+    it("should allow tabnew in a Diff tab", function()
+        open_tree(3)
+        assert.are.equal("<CR>", diff.redirect_cmdline "tabnew")
+    end)
+
+    it("should allow tabedit in a Diff tab", function()
+        open_tree(3)
+        assert.are.equal("<CR>", diff.redirect_cmdline "tabedit foo.txt")
+    end)
+
+    for _, command in ipairs { "q", "qa", "qall", "wq", "quit" } do
+        it("should allow " .. command .. " in a Diff tab", function()
+            open_tree(3)
+            assert.are.equal("<CR>", diff.redirect_cmdline(command .. "!"))
+        end)
+    end
+
+    it("should redirect help to a new tab", function()
+        open_tree(3)
+        assert.are.equal("<C-u>tab help<CR>", diff.redirect_cmdline "help")
+    end)
+
+    it("should redirect help with arguments to a new tab", function()
+        open_tree(3)
+        assert.are.equal(
+            "<C-u>tab help diff<CR>",
+            diff.redirect_cmdline "help diff"
+        )
+    end)
+
+    it(
+        "should leave unrelated window keys unmapped when a Diff tab is focused",
+        function()
+            open_tree(3)
+            assert.is_nil(
+                vim.fn.maparg("<C-w>a", "n", false, true).rhs,
+                "mapping for an unrelated ctrl-w key"
+            )
+        end
+    )
 end)

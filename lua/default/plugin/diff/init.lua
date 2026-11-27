@@ -58,6 +58,8 @@ local DEFAULT_REDIRECTS = {
     vsplit = "tabedit",
     new = "tabnew",
     vnew = "tabnew",
+    help = "tab help",
+    h = "tab help",
 }
 
 local config = {
@@ -77,6 +79,65 @@ local config = {
 }
 
 local views = {}
+
+local BLOCKED_WINDOW_KEYS = {}
+do
+    local plain = "HJKLTbpPwWrRxSsvnqcozfF_+="
+    for ch in plain:gmatch "." do
+        table.insert(BLOCKED_WINDOW_KEYS, "<C-w>" .. ch)
+    end
+    vim.list_extend(BLOCKED_WINDOW_KEYS, {
+        "<C-w><LT>",
+        "<C-w><GT>",
+        "<C-w><C-w>",
+        "<C-w><C-s>",
+        "<C-w><C-v>",
+        "<C-w><C-n>",
+        "<C-w><C-q>",
+        "<C-w><C-c>",
+        "<C-w><C-o>",
+        "<C-w><C-r>",
+        "<C-w><C-t>",
+        "<C-w><C-b>",
+        "<C-w><C-p>",
+        "<C-w><C-x>",
+        "<C-w><C-z>",
+        "<C-w><C-]>",
+        "<C-w><CR>",
+        "<C-w>}",
+        "<C-w>g}",
+        "<C-w>gf",
+        "<C-w>gF",
+        "<C-w>gt",
+        "<C-w>gT",
+        "<C-w>g]",
+        "<C-w>g<C-]>",
+    })
+end
+
+local blocked_buffers = setmetatable({}, { __mode = "k" })
+
+local function block_window_keys(buf)
+    if not buf or not api.nvim_buf_is_valid(buf) or blocked_buffers[buf] then
+        return
+    end
+    blocked_buffers[buf] = true
+    for _, lhs in ipairs(BLOCKED_WINDOW_KEYS) do
+        api.nvim_buf_set_keymap(buf, "n", lhs, "<Nop>", {
+            noremap = true,
+            silent = true,
+        })
+    end
+end
+
+local function block_diff_tab(tab)
+    if not api.nvim_tabpage_is_valid(tab) then
+        return
+    end
+    for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
+        block_window_keys(api.nvim_win_get_buf(win))
+    end
+end
 
 function M.setup(opts)
     opts = opts or {}
@@ -154,6 +215,15 @@ local function is_diffexplorer_tab()
         ""
     ) ~= ""
 end
+
+api.nvim_create_autocmd({ "BufEnter", "BufWinEnter", "WinEnter", "TabEnter" }, {
+    callback = function()
+        if not is_diffexplorer_tab() then
+            return
+        end
+        block_diff_tab(api.nvim_get_current_tabpage())
+    end,
+})
 
 local function mark_no_lsp(buf)
     if not buf or not api.nvim_buf_is_valid(buf) then
@@ -340,6 +410,38 @@ function M.rebalance(tab, source)
     if not group then
         return
     end
+    local panel_row = group.panel and api.nvim_win_get_position(group.panel)[1]
+    local diff_row = api.nvim_win_get_position(group.wins[1])[1]
+    if group.panel and diff_row > panel_row then
+        local target =
+            math.max(1, math.floor((vim.o.columns - 1) / #group.wins))
+        for _, win in ipairs(group.wins) do
+            if api.nvim_win_get_width(win) ~= target then
+                api.nvim_win_set_width(win, target)
+            end
+        end
+        if
+            (source == group.wins[1] or source == group.wins[2])
+            and api.nvim_win_is_valid(source)
+        then
+            local panel_height = math.max(
+                1,
+                api.nvim_win_get_position(source)[1] - panel_row - 1
+            )
+            if api.nvim_win_get_height(group.panel) ~= panel_height then
+                api.nvim_win_set_height(group.panel, panel_height)
+            end
+        elseif source ~= group.panel then
+            local panel_height = math.min(
+                config.panel_width,
+                math.max(3, math.floor(vim.o.lines / 2))
+            )
+            if api.nvim_win_get_height(group.panel) ~= panel_height then
+                api.nvim_win_set_height(group.panel, panel_height)
+            end
+        end
+        return
+    end
     local separators = group.panel and 2 or 1
     local target
     local panel_width
@@ -426,7 +528,13 @@ function M.open(args)
     local name, profile = current_profile(parsed)
     local state = { name = name, profile = profile, paths = parsed.paths }
     local pane = diff.create_pane()
-    local session = { tab = pane.tab, pane = pane, state = state, panel = nil }
+    local session = {
+        tab = pane.tab,
+        pane = pane,
+        state = state,
+        panel = nil,
+        layout = "left",
+    }
 
     local function show(file)
         state.file = file
@@ -461,6 +569,9 @@ function M.open(args)
                 on_dir = function()
                     diff.clear(pane)
                 end,
+                on_layout = function()
+                    M.set_layout()
+                end,
             }
         )
         mark_no_lsp(pane.base_buf)
@@ -483,6 +594,7 @@ function M.open(args)
     diff.equalize_wins(pane.base_win, pane.work_win, config.panel_width)
     set_tab_title(pane.tab, titled(config.tab_title, args))
     views[pane.tab] = session
+    block_diff_tab(pane.tab)
     config = config_snapshot
     return session.panel
 end
@@ -508,6 +620,7 @@ function M.file_history(args)
     local session = {
         tab = pane.tab,
         pane = pane,
+        layout = "left",
         state = {
             name = "working",
             profile = { before = { vcs = "head" }, after = "worktree" },
@@ -536,6 +649,9 @@ function M.file_history(args)
             width = config.panel_width,
             page_size = config.page_size,
             cwd = vim.fn.getcwd(),
+            on_layout = function()
+                M.set_layout()
+            end,
         }
     )
     mark_no_lsp(session.panel.buf)
@@ -545,6 +661,7 @@ function M.file_history(args)
     diff.equalize_wins(pane.base_win, pane.work_win, config.panel_width)
     set_tab_title(pane.tab, titled(config.history_tab_title, args))
     views[pane.tab] = session
+    block_diff_tab(pane.tab)
     api.nvim_set_current_win(session.panel.win)
     config = config_snapshot
     return session.panel
@@ -592,6 +709,9 @@ function M.merge(args)
             width = config.panel_width,
             page_size = config.page_size,
             cwd = cwd,
+            on_layout = function()
+                M.set_layout()
+            end,
         }
     )
     mark_no_lsp(merge.ours_buf)
@@ -601,6 +721,7 @@ function M.merge(args)
     merge_module.equalize(merge, config.panel_width)
     set_tab_title(merge.tab, config.merge_tab_title)
     views[merge.tab] = session
+    block_diff_tab(merge.tab)
     api.nvim_set_current_win(session.panel.win)
     config = config_snapshot
     return session.panel
@@ -627,6 +748,7 @@ function M.diff_files(args)
         compare = session,
         state = { name = "files", profile = nil },
     }
+    block_diff_tab(session.tab)
     config = config_snapshot
     return session
 end
@@ -654,6 +776,9 @@ function M.diff_dirs(args)
                     )
                 )
             end,
+            on_layout = function()
+                M.set_layout()
+            end,
         })
     if not session then
         config = config_snapshot
@@ -668,8 +793,10 @@ function M.diff_dirs(args)
         tab = session.tab,
         compare = session,
         panel = session.panel,
+        layout = "left",
         state = { name = "dirs", profile = nil },
     }
+    block_diff_tab(session.tab)
     config = config_snapshot
     return session.panel
 end
@@ -684,6 +811,33 @@ local function focused_view()
         return nil, nil
     end
     return tab, view
+end
+
+function M.set_layout(layout)
+    local tab, view = focused_view()
+    if not view then
+        return
+    end
+    local group = window_group(view)
+    if not group or not group.panel then
+        return
+    end
+    local target = layout
+    if target ~= "left" and target ~= "top" then
+        target = view.layout == "top" and "left" or "top"
+    end
+    if target == view.layout then
+        return
+    end
+    local previous = api.nvim_get_current_win()
+    api.nvim_set_current_win(group.panel)
+    vim.cmd.wincmd(target == "top" and "K" or "H")
+    if api.nvim_win_is_valid(previous) then
+        api.nvim_set_current_win(previous)
+    end
+    view.layout = target
+    M.rebalance(tab, group.panel)
+    block_window_keys(api.nvim_win_get_buf(group.panel))
 end
 
 function M.close()
@@ -803,6 +957,18 @@ local SAFE_COMMANDS = {
     ["do"] = true,
     dp = true,
     diffupdate = true,
+    tabnew = true,
+    tabedit = true,
+    q = true,
+    quit = true,
+    qa = true,
+    qall = true,
+    quitall = true,
+    wq = true,
+    wqall = true,
+    x = true,
+    exit = true,
+    cq = true,
 }
 
 function M.redirect_cmdline(line)
@@ -820,6 +986,9 @@ function M.redirect_cmdline(line)
     local target = config.redirect_commands[cmd]
     if target then
         args = args or ""
+        if target:find "^tab help" then
+            bang = ""
+        end
         return "<C-u>"
             .. target
             .. bang
@@ -897,6 +1066,14 @@ end, { nargs = 1 })
 vim.api.nvim_create_user_command("DiffDirsSwap", function()
     M.swap_dirs()
 end, { nargs = 0 })
+vim.api.nvim_create_user_command("DiffLayout", function(opts)
+    M.set_layout(opts.args)
+end, {
+    nargs = "?",
+    complete = function()
+        return { "left", "top" }
+    end,
+})
 
 vim.keymap.set("n", "<leader>vd", function()
     M.open ""

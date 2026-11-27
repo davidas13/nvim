@@ -258,6 +258,7 @@ function M.dirs(left, right, width, page_size, opts)
             on_swap = function()
                 M.swap(session)
             end,
+            on_layout = opts.on_layout,
         }
     )
     session.panel.session = session

@@ -397,6 +397,13 @@ function M.create(entries, on_select, on_cycle, opts)
         desc = "Show focused path",
     })
 
+    if opts.on_layout then
+        api.nvim_buf_set_keymap(buf, "n", "L", "", {
+            callback = opts.on_layout,
+            desc = "Toggle Diff layout",
+        })
+    end
+
     if on_cycle then
         api.nvim_buf_set_keymap(buf, "n", "<Tab>", "", {
             callback = on_cycle,

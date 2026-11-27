@@ -60,6 +60,15 @@ COMMANDS					*diff-commands*
 
 :DiffGotoPage {n}			Jump to panel page {n}.
 
+:DiffLayout [left|top]			Switch the panel to the left or above the diff
+					windows. Without an argument it toggles.
+
+In the panel, `L` toggles the layout. In the top layout, `<C-Up>` and
+`<C-Down>` resize the panel height. In Diff tabs, `<C-w>h/j/k/l` still move
+focus between windows. Combinations that move a window, split, close, rotate,
+or resize windows are disabled. Other `<C-w>` combinations keep their usual
+behavior.
+
 In the panel, `N` and `P` move to the next and previous page. `]p` and `[p` do
 the same. `n` and `p` move to the next and previous file entry. The panel winbar
 shows the current page, page size, and root path. Press `K` on a file or folder
@@ -75,9 +84,11 @@ In a Diff tab, other commands are blocked. `:e` becomes `:tabedit`, so the
 Diff layout stays intact. Diff windows also set `winfixbuf`, so pickers and
 other plugins cannot replace their buffers. Snacks picker jumps open the
 selected file in a new tab while a Diff tab is focused. `:w`, `diffget`,
-`diffput`, `do`, `dp`, and `diffupdate` still run. Opener commands such as
-`:Diff`, `:DiffHistory`, and `:DiffDirs` work from any tab. Commands that
-operate on an open view work only while that Diff tab is focused.
+`diffput`, `do`, `dp`, and `diffupdate` still run. `:tabnew`, `:tabedit`, and
+the quit commands `:q`, `:qa`, `:wq`, and their long forms also run. `:help`
+opens in a new tab. Opener commands such as `:Diff`, `:DiffHistory`, and
+`:DiffDirs` work from any tab. Commands that operate on an open view work only
+while that Diff tab is focused.
 
 ==============================================================================
 PROFILES
