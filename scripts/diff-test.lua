@@ -241,28 +241,27 @@ end
 test_should_render_commit_as_tree_branch_when_graph_is_git()
 test_should_indent_branch_when_graph_has_merge()
 
-local function test_should_follow_config_indent_when_graph_is_rendered()
-    local indent = { branch = 1, vertical = 2 }
+local function test_should_use_fixed_spacing_when_config_indent_differs()
+    local indent = { branch = 1, vertical = 1 }
     vim.cmd.cd(hist_dir)
     local entries =
         sources.log_graph(hist_dir .. "/file.txt", "git", "unicode", indent)
-    eq(entries[1].graph, "├─ ", "graph indent: one dash")
+    eq(entries[1].graph, "├── ", "graph spacing: two dashes")
     vim.cmd.cd(merge_graph_dir)
     local graphs = {}
     for _, entry in ipairs(sources.repo_log_graph("git", "unicode", indent)) do
         table.insert(graphs, entry.graph)
     end
     local text = table.concat(graphs, "\n")
-    assert(text:find("│ ├─", 1, true), "graph indent: one space nested")
-    assert(text:find("├─┐", 1, true), "graph indent: open corner")
-    assert(text:find("├─┘", 1, true), "graph indent: close corner")
     assert(
-        not text:find("├──", 1, true),
-        "graph indent: no expanded dash"
+        text:find("│  ├─", 1, true),
+        "graph spacing: two spaces nested"
     )
+    assert(text:find("├──┐", 1, true), "graph spacing: open corner")
+    assert(text:find("├──┘", 1, true), "graph spacing: close corner")
 end
 
-test_should_follow_config_indent_when_graph_is_rendered()
+test_should_use_fixed_spacing_when_config_indent_differs()
 
 local function test_should_return_repo_graph_when_no_file_is_given()
     vim.cmd.cd(hist_dir)

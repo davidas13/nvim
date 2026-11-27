@@ -25,8 +25,8 @@ COMMANDS					*diff-commands*
 					revision as the baseline.
 
 :DiffLog [file]				Show a commit graph for git, hg, or jj. Graph
-					glyphs follow `tree_style` and `tree_indent`, so
-					commits render like folder entries. There is no
+					glyphs follow `tree_style`. Dash width and lane
+					spacing are fixed at two. There is no
 					bullet node. `┐` opens a branch group and `┘`
 					closes it. Corners use the same dash width as
 					commits. Connector-only rows are not shown. Log

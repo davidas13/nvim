@@ -239,6 +239,8 @@ function M.history(file, vcs)
 end
 
 local NODE = "\1"
+local GRAPH_DASHES = 2
+local GRAPH_SPACES = 2
 
 local function char_width(byte)
     if byte < 0x80 then
@@ -287,14 +289,11 @@ local function render_graph(raw, style, indent, is_last)
         pos = pos + width
     end
     local parts = {}
-    local spaces = string.rep(" ", math.max(1, (indent.vertical or 3) - 1))
+    local spaces = string.rep(" ", GRAPH_SPACES)
     for _ = 1, depth do
         table.insert(parts, glyph.vertical .. spaces)
     end
-    local dashes = math.max(
-        1,
-        depth > 0 and (indent.branch or 2) - 1 or indent.branch or 2
-    )
+    local dashes = depth > 0 and GRAPH_DASHES - 1 or GRAPH_DASHES
     local node_glyph = is_last and glyph.last or glyph.branch
     table.insert(parts, node_glyph .. string.rep(glyph.dash, dashes))
     return table.concat(parts) .. " "
@@ -307,6 +306,7 @@ local function add_corner(entry, style, corner)
     if entry.corner == corner then
         return
     end
+    local glyph = glyphs.get(style)
     local trimmed = entry.graph:gsub("%s+$", "")
     if entry.corner then
         local old = entry.corner
@@ -314,6 +314,13 @@ local function add_corner(entry, style, corner)
             trimmed = trimmed:sub(1, -#old - 1) .. corner
         end
     else
+        local single = glyph.branch .. glyph.dash
+        if trimmed:sub(-#single) == single then
+            trimmed = trimmed:sub(1, -#single - 1)
+                .. glyph.branch
+                .. glyph.dash
+                .. glyph.dash
+        end
         trimmed = trimmed .. corner
     end
     entry.graph = trimmed .. " "
