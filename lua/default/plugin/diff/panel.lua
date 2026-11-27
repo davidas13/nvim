@@ -170,6 +170,9 @@ function M.create(entries, on_select, on_cycle, opts)
             end
             return
         end
+        if item.entry and item.entry.kind == "graph" then
+            return
+        end
         if on_select then
             on_select(item.file, item.entry)
         end

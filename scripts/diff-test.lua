@@ -82,6 +82,13 @@ run(
     conflict_dir
 )
 
+local merge_graph_dir = base .. "/mergegraph"
+vim.fn.mkdir(merge_graph_dir, "p")
+run(
+    "git init -q -b main && git config user.email t@example.com && git config user.name t && printf 'base\\n' > base.txt && git add . && git commit -qm base && git checkout -qb feature && printf 'feature\\n' > feature.txt && git add . && git commit -qm feature && git checkout -q main && printf 'main\\n' > main.txt && git add . && git commit -qm main && git merge --no-ff -q feature -m merge",
+    merge_graph_dir
+)
+
 local path_dir = base .. "/paths"
 vim.fn.mkdir(path_dir .. "/sub", "p")
 write(path_dir .. "/root.txt", "r1\n")
@@ -174,7 +181,7 @@ local function test_should_return_unicode_graph_entries_when_git_file_has_histor
     assert(#entries >= 2, "git log graph: commits listed")
     local entry = entries[1]
     assert(entry.graph and entry.graph ~= "", "git log graph: prefix present")
-    assert(entry.graph:find("●", 1, true), "git log graph: unicode node")
+    assert(entry.graph:find("•", 1, true), "git log graph: unicode node")
     assert(entry.rev and entry.full, "git log graph: revisions present")
     assert(
         entry.tooltip and #entry.tooltip >= 3,
@@ -186,10 +193,7 @@ local function test_should_return_unicode_graph_entries_when_hg_file_has_history
     local entries = sources.log_graph(hg_dir .. "/file.txt", "hg")
     assert(#entries >= 1, "hg log graph: commits listed")
     local graph = entries[1].graph or ""
-    assert(
-        graph:find("◉", 1, true) or graph:find("○", 1, true),
-        "hg log graph: unicode node"
-    )
+    assert(graph:find("•", 1, true), "hg log graph: unicode node")
     assert(entries[1].tooltip, "hg log graph: tooltip lines")
 end
 
@@ -197,10 +201,7 @@ local function test_should_return_unicode_graph_entries_when_jj_file_has_history
     local entries = sources.log_graph(jj_dir .. "/file.txt", "jj")
     assert(#entries >= 1, "jj log graph: commits listed")
     local graph = entries[1].graph or ""
-    assert(
-        graph:find("◉", 1, true) or graph:find("○", 1, true),
-        "jj log graph: unicode node"
-    )
+    assert(graph:find("•", 1, true), "jj log graph: unicode node")
     assert(entries[1].tooltip, "jj log graph: tooltip lines")
 end
 
@@ -235,6 +236,19 @@ local function test_should_return_changed_files_when_commit_is_selected()
 end
 
 test_should_return_repo_graph_when_no_file_is_given()
+
+local function test_should_render_branch_junctions_when_graph_has_merge()
+    vim.cmd.cd(merge_graph_dir)
+    local labels = {}
+    for _, entry in ipairs(sources.repo_log_graph "git") do
+        table.insert(labels, entry.graph)
+    end
+    local text = table.concat(labels, "\n")
+    assert(text:find("├─╮", 1, true), "graph glyphs: branch junction")
+    assert(text:find("╰─╯", 1, true), "graph glyphs: merge junction")
+end
+
+test_should_render_branch_junctions_when_graph_has_merge()
 test_should_return_changed_files_when_commit_is_selected()
 
 local conflicts = sources.conflicts(conflict_dir .. "/f.txt", "git")

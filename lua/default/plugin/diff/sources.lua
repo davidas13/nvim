@@ -237,20 +237,31 @@ function M.history(file, vcs)
 end
 
 local GRAPH_GLYPHS = {
-    ["*"] = "●",
-    ["@"] = "◉",
-    ["o"] = "○",
+    ["*"] = "•",
+    ["@"] = "•",
+    ["o"] = "•",
     ["|"] = "│",
-    ["/"] = "╱",
-    ["\\"] = "╲",
+    ["/"] = "╯",
+    ["\\"] = "╮",
     ["_"] = "─",
     [":"] = "│",
 }
 
+local function join_graph(out, pattern, replacement)
+    out = out:gsub(pattern, function(spaces)
+        return replacement .. spaces:sub(2)
+    end)
+    return out:gsub(pattern:gsub("%%s%+", ""), replacement)
+end
+
 local function unicode_graph(raw)
-    return raw:gsub(".", function(char)
+    local out = raw:gsub(".", function(char)
         return GRAPH_GLYPHS[char] or char
     end)
+    out = join_graph(out, "│╮(%s+)", "├─╮")
+    out = join_graph(out, "│╯(%s+)", "╰─╯")
+    out = join_graph(out, "•(%s+)╮", "╭─╮")
+    return out
 end
 
 local function log_entry(file, rel, prefix, rev, full, date, author, desc)
@@ -349,6 +360,16 @@ local function graph_entries(root, vcs, rel, file)
                     desc
                 )
             )
+        elseif line:match "[*|\\/:@_]" then
+            local graph = unicode_graph(line)
+            table.insert(entries, {
+                file = "",
+                rel = "",
+                label = graph,
+                graph = graph,
+                graph_hl = "DiffLogGraph",
+                kind = "graph",
+            })
         end
     end
     return entries

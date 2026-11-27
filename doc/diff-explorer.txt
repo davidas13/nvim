@@ -25,7 +25,8 @@ COMMANDS					*diff-commands*
 					revision as the baseline.
 
 :DiffLog [file]				Show a Unicode commit graph for git, hg, or
-					jj. With a file argument, one panel lists that
+					jj. Graph lines use `•`, `│`, `─`, `├`, `╭`, `╮`,
+					`╰`, and `╯`. With a file argument, one panel lists that
 					file's history. Selecting a commit loads the file
 					at that revision as the baseline. Without an
 					argument, two panels open on the left. The first
