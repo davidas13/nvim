@@ -656,7 +656,12 @@ local function log_view(args, use_graph)
     end
     api.nvim_set_current_win(pane.base_win)
     local entries = use_graph
-            and sources.log_graph(file, vcs, config.tree_style)
+            and sources.log_graph(
+                file,
+                vcs,
+                config.tree_style,
+                config.tree_indent
+            )
         or sources.history(file, vcs)
     session.panel = panel_module.create(
         entries,
@@ -671,6 +676,7 @@ local function log_view(args, use_graph)
             width = config.panel_width,
             page_size = config.page_size,
             cwd = vim.fn.getcwd(),
+            hide_decorations = use_graph,
             on_layout = function()
                 M.set_layout()
             end,
@@ -703,7 +709,8 @@ function M.repo_log()
         config = config_snapshot
         return
     end
-    local graph_entries = sources.repo_log_graph(vcs, config.tree_style)
+    local graph_entries =
+        sources.repo_log_graph(vcs, config.tree_style, config.tree_indent)
     if #graph_entries == 0 then
         vim.notify("Diff: no commits", vim.log.levels.WARN)
         config = config_snapshot
@@ -751,6 +758,7 @@ function M.repo_log()
                 width = config.panel_width,
                 page_size = config.page_size,
                 cwd = vim.fn.getcwd(),
+                hide_decorations = true,
                 on_layout = function()
                     M.set_layout()
                 end,
@@ -817,7 +825,8 @@ function M.repo_log()
     end
 
     session.refresh_panel = function()
-        graph_entries = sources.repo_log_graph(vcs, config.tree_style)
+        graph_entries =
+            sources.repo_log_graph(vcs, config.tree_style, config.tree_indent)
         if session.panels[1] then
             session.panels[1].refresh(graph_entries)
         end

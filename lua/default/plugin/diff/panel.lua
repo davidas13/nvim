@@ -6,8 +6,6 @@ local M = {}
 local HEADER_NS = api.nvim_create_namespace "diff_sticky"
 local LOG_NS = api.nvim_create_namespace "diff_log"
 
-api.nvim_set_hl(0, "DiffLogGraph", { link = "Directory" })
-
 local function make_glyphs(style, indent)
     local glyph = glyphs.get(style)
     local branch = math.max(1, indent.branch or 2)
@@ -19,6 +17,57 @@ local function make_glyphs(style, indent)
         vertical = glyph.vertical .. string.rep(" ", vertical),
         blank = string.rep(" ", vertical + 1),
     }
+end
+
+local function char_width(byte)
+    if byte < 0x80 then
+        return 1
+    elseif byte < 0xE0 then
+        return 2
+    elseif byte < 0xF0 then
+        return 3
+    end
+    return 4
+end
+
+local function highlight_graph(buf, row, graph, style)
+    local start_col
+    local current
+    local prev_end = 0
+    local pos = 1
+    while pos <= #graph do
+        local width = char_width(graph:byte(pos))
+        local char = graph:sub(pos, pos + width - 1)
+        local group = glyphs.hl_for(char, style or "unicode")
+        local char_start = pos - 1
+        local char_end = char_start + width
+        if group ~= current then
+            if start_col and current then
+                api.nvim_buf_add_highlight(
+                    buf,
+                    LOG_NS,
+                    current,
+                    row,
+                    start_col,
+                    prev_end
+                )
+            end
+            start_col = group and char_start or nil
+            current = group
+        end
+        prev_end = char_end
+        pos = pos + width
+    end
+    if start_col and current then
+        api.nvim_buf_add_highlight(
+            buf,
+            LOG_NS,
+            current,
+            row,
+            start_col,
+            prev_end
+        )
+    end
 end
 
 local function build_tree(entries, cwd)
@@ -110,6 +159,11 @@ function M.create(entries, on_select, on_cycle, opts)
     vim.wo[win].diff = false
     vim.wo[win].scrollbind = false
     vim.wo[win].cursorbind = false
+    if opts.hide_decorations then
+        vim.wo[win].number = false
+        vim.wo[win].relativenumber = false
+        vim.wo[win].list = false
+    end
     api.nvim_win_set_width(win, opts.width or 40)
     vim.bo[buf].bufhidden = "wipe"
     vim.bo[buf].modifiable = false
@@ -267,14 +321,12 @@ function M.create(entries, on_select, on_cycle, opts)
             })
         end
         for index, item in ipairs(panel.view_items) do
-            if item.graph and item.graph_hl and item.graph ~= "" then
-                api.nvim_buf_add_highlight(
+            if item.graph and item.graph ~= "" then
+                highlight_graph(
                     buf,
-                    LOG_NS,
-                    item.graph_hl,
                     row_for_item(index) - 1,
-                    0,
-                    #item.graph
+                    item.graph,
+                    item.graph_style
                 )
             end
         end
@@ -311,6 +363,8 @@ function M.create(entries, on_select, on_cycle, opts)
                         or entry.status
                             .. "  "
                             .. vim.fn.fnamemodify(entry.file, ":~:."),
+                    graph = entry.graph,
+                    graph_style = entry.graph_style,
                 })
             end
         end

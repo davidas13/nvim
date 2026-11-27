@@ -1,3 +1,4 @@
+local glyphs = require "default.plugin.diff.glyphs"
 local sources = require "default.plugin.diff.sources"
 local diff = require "default.plugin.diff.diff"
 local panel_module = require "default.plugin.diff.panel"
@@ -181,7 +182,10 @@ local function test_should_return_unicode_graph_entries_when_git_file_has_histor
     assert(#entries >= 2, "git log graph: commits listed")
     local entry = entries[1]
     assert(entry.graph and entry.graph ~= "", "git log graph: prefix present")
-    assert(entry.graph:find("•", 1, true), "git log graph: unicode node")
+    assert(
+        entry.graph:find("├", 1, true) or entry.graph:find("└", 1, true),
+        "git log graph: tree branch glyph"
+    )
     assert(entry.rev and entry.full, "git log graph: revisions present")
     assert(
         entry.tooltip and #entry.tooltip >= 3,
@@ -193,7 +197,10 @@ local function test_should_return_unicode_graph_entries_when_hg_file_has_history
     local entries = sources.log_graph(hg_dir .. "/file.txt", "hg")
     assert(#entries >= 1, "hg log graph: commits listed")
     local graph = entries[1].graph or ""
-    assert(graph:find("•", 1, true), "hg log graph: unicode node")
+    assert(
+        graph:find("├", 1, true) or graph:find("└", 1, true),
+        "hg log graph: tree branch glyph"
+    )
     assert(entries[1].tooltip, "hg log graph: tooltip lines")
 end
 
@@ -201,13 +208,38 @@ local function test_should_return_unicode_graph_entries_when_jj_file_has_history
     local entries = sources.log_graph(jj_dir .. "/file.txt", "jj")
     assert(#entries >= 1, "jj log graph: commits listed")
     local graph = entries[1].graph or ""
-    assert(graph:find("•", 1, true), "jj log graph: unicode node")
+    assert(
+        graph:find("├", 1, true) or graph:find("└", 1, true),
+        "jj log graph: tree branch glyph"
+    )
     assert(entries[1].tooltip, "jj log graph: tooltip lines")
 end
 
 test_should_return_unicode_graph_entries_when_git_file_has_history()
 test_should_return_unicode_graph_entries_when_hg_file_has_history()
 test_should_return_unicode_graph_entries_when_jj_file_has_history()
+
+local function test_should_render_commit_as_tree_branch_when_graph_is_git()
+    vim.cmd.cd(hist_dir)
+    local graph = sources.log_graph(hist_dir .. "/file.txt", "git")[1].graph
+    assert(graph:find("──", 1, true), "tree graph: branch dashes")
+    assert(not graph:find("•", 1, true), "tree graph: no bullet")
+    assert(not graph:find("┐", 1, true), "tree graph: no open corner")
+    assert(not graph:find("┘", 1, true), "tree graph: no close corner")
+end
+
+local function test_should_indent_branch_when_graph_has_merge()
+    vim.cmd.cd(merge_graph_dir)
+    local labels = {}
+    for _, entry in ipairs(sources.repo_log_graph "git") do
+        table.insert(labels, entry.graph)
+    end
+    local text = table.concat(labels, "\n")
+    assert(text:find("│  ├", 1, true), "tree graph: nested branch indent")
+end
+
+test_should_render_commit_as_tree_branch_when_graph_is_git()
+test_should_indent_branch_when_graph_has_merge()
 
 local function test_should_return_repo_graph_when_no_file_is_given()
     vim.cmd.cd(hist_dir)
@@ -241,11 +273,12 @@ local function test_should_render_branch_junctions_when_graph_has_merge()
     vim.cmd.cd(merge_graph_dir)
     local labels = {}
     for _, entry in ipairs(sources.repo_log_graph "git") do
+        assert(entry.rev, "graph glyphs: no connector rows")
         table.insert(labels, entry.graph)
     end
     local text = table.concat(labels, "\n")
-    assert(text:find("├─", 1, true), "graph glyphs: branch junction")
-    assert(text:find("└─", 1, true), "graph glyphs: merge junction")
+    assert(text:find("┐", 1, true), "graph glyphs: open corner")
+    assert(text:find("┘", 1, true), "graph glyphs: close corner")
 end
 
 test_should_render_branch_junctions_when_graph_has_merge()
@@ -258,9 +291,11 @@ local function test_should_use_ascii_glyphs_when_tree_style_is_ascii()
         table.insert(labels, entry.graph)
     end
     local text = table.concat(labels, "\n")
-    assert(text:find("*", 1, true), "ascii graph: node glyph")
-    assert(text:find("+-", 1, true), "ascii graph: branch junction")
-    assert(text:find("`-", 1, true), "ascii graph: merge junction")
+    assert(
+        text:find("+", 1, true) or text:find("`", 1, true),
+        "ascii graph: tree branch glyph"
+    )
+    assert(text:find("+--+", 1, true), "ascii graph: corner junction")
     explorer_diff.setup { tree_style = "unicode" }
 end
 
@@ -987,6 +1022,69 @@ test_should_show_file_preview_when_commit_file_is_selected()
 test_should_toggle_layout_when_L_is_pressed()
 test_should_apply_configured_height_when_top_layout_is_active()
 test_should_keep_single_panel_when_repo_log_has_file_argument()
+
+local function test_should_hide_decorations_when_repo_log_opens()
+    vim.cmd.cd(hist_dir)
+    local panels = explorer_diff.log()
+    for _, panel in ipairs(panels) do
+        eq(vim.wo[panel.win].number, false, "repo log panel: number hidden")
+        eq(
+            vim.wo[panel.win].relativenumber,
+            false,
+            "repo log panel: relativenumber hidden"
+        )
+        eq(vim.wo[panel.win].list, false, "repo log panel: list hidden")
+    end
+    explorer_diff.close()
+end
+
+local function test_should_hide_decorations_when_file_log_opens()
+    vim.cmd.cd(hist_dir)
+    local panel = explorer_diff.log(hist_dir .. "/file.txt")
+    eq(vim.wo[panel.win].number, false, "file log panel: number hidden")
+    eq(vim.wo[panel.win].list, false, "file log panel: list hidden")
+    explorer_diff.close()
+end
+
+local function test_should_map_graph_glyphs_to_theme_groups()
+    eq(glyphs.hl_for("•", "unicode"), nil, "glyph no bullet group")
+    eq(glyphs.hl_for("│", "unicode"), "Statement", "glyph lane group")
+    eq(glyphs.hl_for("├", "unicode"), "Type", "glyph branch group")
+    eq(glyphs.hl_for("└", "unicode"), "Comment", "glyph merge group")
+    eq(glyphs.hl_for("┐", "unicode"), "Type", "glyph open corner group")
+    eq(glyphs.hl_for("┘", "unicode"), "Comment", "glyph close corner group")
+    eq(glyphs.hl_for("*", "ascii"), nil, "ascii no bullet group")
+    eq(glyphs.hl_for("+", "ascii"), "Type", "ascii branch group")
+end
+
+local function test_should_highlight_graph_roles_in_panel()
+    vim.cmd.cd(merge_graph_dir)
+    local panels = explorer_diff.log()
+    local marks = vim.api.nvim_buf_get_extmarks(
+        panels[1].buf,
+        -1,
+        0,
+        -1,
+        { details = true }
+    )
+    local groups = {}
+    for _, mark in ipairs(marks) do
+        local details = mark[4]
+        if details and details.hl_group then
+            groups[details.hl_group] = true
+        end
+    end
+    assert(not groups.Identifier, "graph highlight: no node group")
+    assert(groups.Statement, "graph highlight: lane")
+    assert(groups.Type, "graph highlight: branch")
+    assert(groups.Comment, "graph highlight: merge")
+    explorer_diff.close()
+end
+
+test_should_hide_decorations_when_repo_log_opens()
+test_should_hide_decorations_when_file_log_opens()
+test_should_map_graph_glyphs_to_theme_groups()
+test_should_highlight_graph_roles_in_panel()
 
 vim.cmd.cd(conflict_dir)
 local merge_panel = explorer_diff.merge()

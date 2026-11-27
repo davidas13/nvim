@@ -238,12 +238,25 @@ function M.history(file, vcs)
     return entries
 end
 
+local NODE = "\1"
+
+local function char_width(byte)
+    if byte < 0x80 then
+        return 1
+    elseif byte < 0xE0 then
+        return 2
+    elseif byte < 0xF0 then
+        return 3
+    end
+    return 4
+end
+
 local function graph_map(style)
     local glyph = glyphs.get(style)
     return {
-        ["*"] = glyph.node,
-        ["@"] = glyph.node,
-        ["o"] = glyph.node,
+        ["*"] = NODE,
+        ["@"] = NODE,
+        ["o"] = NODE,
         ["|"] = glyph.vertical,
         ["/"] = glyph.last,
         ["\\"] = glyph.branch,
@@ -252,36 +265,78 @@ local function graph_map(style)
     }
 end
 
-local function join_graph(out, pair, replacement)
-    local pattern = vim.pesc(pair) .. "(%s+)"
-    out = out:gsub(pattern, function(spaces)
-        return replacement .. spaces:sub(2)
-    end)
-    return out:gsub(vim.pesc(pair), replacement)
-end
-
-local function render_graph(raw, style)
+local function render_graph(raw, style, indent, is_last)
+    indent = indent or { branch = 2, vertical = 3 }
     local glyph = glyphs.get(style)
     local map = graph_map(style)
-    local out = raw:gsub(".", function(char)
+    local mapped = raw:gsub(".", function(char)
         return map[char] or char
     end)
-    out = join_graph(
-        out,
-        glyph.vertical .. glyph.branch,
-        glyph.branch .. glyph.dash
+    local node_pos = mapped:find(NODE, 1, true)
+    if not node_pos then
+        return nil
+    end
+    local depth = 0
+    local pos = 1
+    while pos < node_pos do
+        local width = char_width(mapped:byte(pos))
+        local char = mapped:sub(pos, pos + width - 1)
+        if char == glyph.vertical then
+            depth = depth + 1
+        end
+        pos = pos + width
+    end
+    local parts = {}
+    local spaces = string.rep(" ", math.max(1, (indent.vertical or 3) - 1))
+    for _ = 1, depth do
+        table.insert(parts, glyph.vertical .. spaces)
+    end
+    local dashes = math.max(
+        1,
+        depth > 0 and (indent.branch or 2) - 1 or indent.branch or 2
     )
-    out =
-        join_graph(out, glyph.vertical .. glyph.last, glyph.last .. glyph.dash)
-    out = join_graph(
-        out,
-        glyph.node .. " " .. glyph.branch,
-        glyph.branch .. glyph.dash
-    )
-    return out
+    local node_glyph = is_last and glyph.last or glyph.branch
+    table.insert(parts, node_glyph .. string.rep(glyph.dash, dashes))
+    return table.concat(parts) .. " "
 end
 
-local function log_entry(file, rel, prefix, rev, full, date, author, desc)
+local function add_corner(graph, style, corner)
+    if not graph then
+        return graph
+    end
+    local glyph = glyphs.get(style)
+    local trimmed = graph:gsub("%s+$", "")
+    local tail = trimmed:sub(-#corner)
+    if tail == corner then
+        return graph
+    end
+    if trimmed:sub(-#glyph.open) == glyph.open and corner == glyph.close then
+        return trimmed:sub(1, -#glyph.open - 1) .. glyph.close .. " "
+    end
+    if trimmed:sub(-#glyph.close) == glyph.close and corner == glyph.open then
+        return trimmed:sub(1, -#glyph.close - 1) .. glyph.open .. " "
+    end
+    local single = glyph.branch .. glyph.dash
+    if trimmed:sub(-#single) == single then
+        trimmed = trimmed:sub(1, -#single - 1)
+            .. glyph.branch
+            .. glyph.dash
+            .. glyph.dash
+    end
+    return trimmed .. corner .. " "
+end
+
+local function log_entry(
+    file,
+    rel,
+    prefix,
+    rev,
+    full,
+    date,
+    author,
+    desc,
+    style
+)
     local lines = {
         "commit  " .. full,
         "rev     " .. rev,
@@ -302,7 +357,8 @@ local function log_entry(file, rel, prefix, rev, full, date, author, desc)
         status = rev,
         label = prefix .. rev .. "  " .. desc,
         graph = prefix,
-        graph_hl = "DiffLogGraph",
+        graph_style = style,
+        desc = desc,
         tooltip = lines,
     }
 end
@@ -314,7 +370,16 @@ local function append_path(args, rel)
     end
 end
 
-local function graph_entries(root, vcs, rel, file, style)
+local function match_graph_line(line, vcs)
+    if vcs == "git" then
+        return line:match "()(%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
+    elseif vcs == "hg" then
+        return line:match "()(%d+:%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
+    end
+    return line:match "()(%a+)|(%x+)|([^|]*)|(.*)$"
+end
+
+local function graph_entries(root, vcs, rel, file, style, indent)
     local entries = {}
     local args
     if vcs == "git" then
@@ -351,63 +416,68 @@ local function graph_entries(root, vcs, rel, file, style)
         append_path(args, rel)
     end
     local text = output(args, root)
+    local total = 0
     for line in vim.gsplit(text, "\n", { plain = true }) do
-        local start, rev, full, date, author, desc
-        if vcs == "git" then
-            start, rev, full, date, author, desc =
-                line:match "()(%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
-        elseif vcs == "hg" then
-            start, rev, full, date, author, desc =
-                line:match "()(%d+:%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
-        else
-            start, rev, full, author, desc =
-                line:match "()(%a+)|(%x+)|([^|]*)|(.*)$"
+        if match_graph_line(line, vcs) then
+            total = total + 1
         end
+    end
+    local glyph = glyphs.get(style)
+    local commit_index = 0
+    local last
+    for line in vim.gsplit(text, "\n", { plain = true }) do
+        local start, rev, full, date, author, desc = match_graph_line(line, vcs)
         if start then
-            table.insert(
-                entries,
-                log_entry(
-                    file or "",
-                    rel or "",
-                    render_graph(line:sub(1, start - 1), style),
-                    rev,
-                    full,
-                    date or "",
-                    author,
-                    desc
-                )
+            commit_index = commit_index + 1
+            local prefix = render_graph(
+                line:sub(1, start - 1),
+                style,
+                indent,
+                commit_index == total
             )
-        elseif line:match "[*|\\/:@_]" then
-            local graph = render_graph(line, style)
-            table.insert(entries, {
-                file = "",
-                rel = "",
-                label = graph,
-                graph = graph,
-                graph_hl = "DiffLogGraph",
-                kind = "graph",
-            })
+            if vcs == "jj" then
+                local jj_author, jj_desc = date, author
+                date, author, desc = "", jj_author, jj_desc
+            end
+            last = log_entry(
+                file or "",
+                rel or "",
+                prefix,
+                rev,
+                full,
+                date or "",
+                author,
+                desc,
+                style
+            )
+            table.insert(entries, last)
+        elseif last and last.graph and line:find("\\", 1, true) then
+            last.graph = add_corner(last.graph, style, glyph.open)
+            last.label = last.graph .. last.rev .. "  " .. (last.desc or "")
+        elseif last and last.graph and line:find("/", 1, true) then
+            last.graph = add_corner(last.graph, style, glyph.close)
+            last.label = last.graph .. last.rev .. "  " .. (last.desc or "")
         end
     end
     return entries
 end
 
-function M.log_graph(file, vcs, style)
+function M.log_graph(file, vcs, style, indent)
     local rel = M.relative(file, vcs)
     local root = M.root(file, vcs)
     if not rel or not root then
         return {}
     end
-    return graph_entries(root, vcs, rel, file, style)
+    return graph_entries(root, vcs, rel, file, style, indent)
 end
 
-function M.repo_log_graph(vcs, style)
+function M.repo_log_graph(vcs, style, indent)
     local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
     local root = M.root(probe, vcs)
     if not root then
         return {}
     end
-    return graph_entries(root, vcs, nil, nil, style)
+    return graph_entries(root, vcs, nil, nil, style, indent)
 end
 
 function M.commit_files(rev, vcs)
