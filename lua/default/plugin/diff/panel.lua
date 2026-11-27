@@ -116,7 +116,7 @@ end
 
 function M.create(entries, on_select, on_cycle, opts)
     opts = opts or {}
-    vim.cmd "topleft vsplit"
+    vim.cmd(opts.split or "topleft vsplit")
     local win = api.nvim_get_current_win()
     local buf = api.nvim_create_buf(false, true)
     api.nvim_win_set_buf(win, buf)

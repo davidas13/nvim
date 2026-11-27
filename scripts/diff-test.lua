@@ -797,6 +797,91 @@ end
 
 test_should_show_commit_details_when_log_tooltip_requested()
 
+local function test_should_create_two_panels_when_repo_log_has_no_file_argument()
+    vim.cmd.cd(hist_dir)
+    local panels = explorer_diff.log()
+    assert(panels and #panels == 2, "repo log: two panels")
+    local tab = vim.api.nvim_get_current_tabpage()
+    local title = vim.fn.gettabvar(
+        vim.api.nvim_tabpage_get_number(tab),
+        "diffexplorer_title",
+        ""
+    )
+    eq(title, "DiffLog", "repo log: tab title")
+    assert(#panels[1].entries >= 2, "repo log: graph entries")
+    assert(#panels[2].entries >= 1, "repo log: file entries")
+    local top = vim.api.nvim_win_get_position(panels[1].win)
+    local bottom = vim.api.nvim_win_get_position(panels[2].win)
+    eq(top[2], bottom[2], "repo log left: panels share column")
+    assert(top[1] ~= bottom[1], "repo log left: panels stacked")
+    explorer_diff.close()
+end
+
+local function test_should_refresh_file_panel_when_commit_focus_changes()
+    vim.cmd.cd(hist_dir)
+    local panels = explorer_diff.log()
+    assert(#panels[1].entries >= 2, "repo log focus: commits listed")
+    vim.api.nvim_win_set_cursor(panels[1].win, { 2, 0 })
+    vim.cmd.doautocmd "CursorMoved"
+    local rev = panels[1].entries[2].rev
+    for _, entry in ipairs(panels[2].entries) do
+        eq(entry.rev, rev, "repo log focus: file panel follows commit")
+    end
+    explorer_diff.close()
+end
+
+local function test_should_show_file_preview_when_commit_file_is_selected()
+    vim.cmd.cd(hist_dir)
+    local panels = explorer_diff.log()
+    vim.api.nvim_win_set_cursor(panels[1].win, { 2, 0 })
+    vim.cmd.doautocmd "CursorMoved"
+    panels[2].select_index(1)
+    local tab = vim.api.nvim_get_current_tabpage()
+    local wins = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+        if vim.api.nvim_win_get_option(win, "diff") then
+            table.insert(wins, win)
+        end
+    end
+    table.sort(wins, function(a, b)
+        return vim.api.nvim_win_get_position(a)[2]
+            < vim.api.nvim_win_get_position(b)[2]
+    end)
+    local base = vim.api.nvim_win_get_buf(wins[1])
+    eq(
+        table.concat(vim.api.nvim_buf_get_lines(base, 0, -1, false), "\n"),
+        "h1\n",
+        "repo log preview: baseline at focused commit"
+    )
+    explorer_diff.close()
+end
+
+local function test_should_toggle_layout_when_L_is_pressed()
+    vim.cmd.cd(hist_dir)
+    explorer_diff.log()
+    local panels = explorer_diff.set_layout()
+    assert(panels and #panels == 2, "repo log top: two panels")
+    local left = vim.api.nvim_win_get_position(panels[1].win)
+    local right = vim.api.nvim_win_get_position(panels[2].win)
+    eq(left[1], right[1], "repo log top: panels share row")
+    assert(left[2] ~= right[2], "repo log top: panels side by side")
+    explorer_diff.close()
+end
+
+local function test_should_keep_single_panel_when_repo_log_has_file_argument()
+    vim.cmd.cd(hist_dir)
+    local panel = explorer_diff.log(hist_dir .. "/file.txt")
+    assert(panel and panel.win, "file log: single panel")
+    assert(not panel[1], "file log: not a panel group")
+    explorer_diff.close()
+end
+
+test_should_create_two_panels_when_repo_log_has_no_file_argument()
+test_should_refresh_file_panel_when_commit_focus_changes()
+test_should_show_file_preview_when_commit_file_is_selected()
+test_should_toggle_layout_when_L_is_pressed()
+test_should_keep_single_panel_when_repo_log_has_file_argument()
+
 vim.cmd.cd(conflict_dir)
 local merge_panel = explorer_diff.merge()
 local merge_tab = vim.api.nvim_get_current_tabpage()

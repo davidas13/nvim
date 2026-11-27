@@ -365,18 +365,35 @@ local function changed_files(paths)
     return filtered
 end
 
+local function primary_panel(view)
+    if view.panels and view.panels[1] then
+        return view.panels[1]
+    end
+    return view.panel
+end
+
+local function panel_wins(view)
+    if view.panels then
+        local wins = {}
+        for _, panel in ipairs(view.panels) do
+            if panel and api.nvim_win_is_valid(panel.win) then
+                table.insert(wins, panel.win)
+            end
+        end
+        return wins
+    end
+    return view.panel and { view.panel.win } or {}
+end
+
 local function window_group(view)
     if view.merge then
         return nil
     end
     local wins
-    local panel_win
     if view.pane then
         wins = { view.pane.base_win, view.pane.work_win }
-        panel_win = view.panel and view.panel.win
     elseif view.compare then
         wins = view.compare.wins
-        panel_win = view.compare.panel and view.compare.panel.win
     else
         return nil
     end
@@ -388,10 +405,8 @@ local function window_group(view)
             return nil
         end
     end
-    if panel_win and not api.nvim_win_is_valid(panel_win) then
-        panel_win = nil
-    end
-    return { wins = wins, panel = panel_win }
+    local panels = panel_wins(view)
+    return { wins = wins, panels = panels, panel = panels[1] }
 end
 
 local function contains(list, value)
@@ -422,24 +437,26 @@ function M.rebalance(tab, source)
                 api.nvim_win_set_width(win, target)
             end
         end
+        local panel_height
         if
             (source == group.wins[1] or source == group.wins[2])
             and api.nvim_win_is_valid(source)
         then
-            local panel_height = math.max(
+            panel_height = math.max(
                 1,
                 api.nvim_win_get_position(source)[1] - panel_row - 1
             )
-            if api.nvim_win_get_height(group.panel) ~= panel_height then
-                api.nvim_win_set_height(group.panel, panel_height)
-            end
-        elseif source ~= group.panel then
-            local panel_height = math.min(
+        elseif not contains(group.panels, source) then
+            panel_height = math.min(
                 config.panel_width,
                 math.max(3, math.floor(vim.o.lines / 2))
             )
-            if api.nvim_win_get_height(group.panel) ~= panel_height then
-                api.nvim_win_set_height(group.panel, panel_height)
+        end
+        if panel_height then
+            for _, win in ipairs(group.panels) do
+                if api.nvim_win_get_height(win) ~= panel_height then
+                    api.nvim_win_set_height(win, panel_height)
+                end
             end
         end
         return
@@ -478,10 +495,11 @@ function M.rebalance(tab, source)
             api.nvim_win_set_width(win, target)
         end
     end
-    if group.panel and panel_width and panel_width > 0 then
-        local current = api.nvim_win_get_width(group.panel)
-        if current ~= panel_width then
-            api.nvim_win_set_width(group.panel, panel_width)
+    if panel_width and panel_width > 0 then
+        for _, win in ipairs(group.panels) do
+            if api.nvim_win_get_width(win) ~= panel_width then
+                api.nvim_win_set_width(win, panel_width)
+            end
         end
     end
 end
@@ -676,7 +694,140 @@ function M.file_history(args)
     return log_view(args, false)
 end
 
+function M.repo_log()
+    local config_snapshot = apply_project_config()
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local vcs = sources.detect_vcs(probe)
+    if not vcs then
+        vim.notify("Diff: no repository", vim.log.levels.WARN)
+        config = config_snapshot
+        return
+    end
+    local graph_entries = sources.repo_log_graph(vcs)
+    if #graph_entries == 0 then
+        vim.notify("Diff: no commits", vim.log.levels.WARN)
+        config = config_snapshot
+        return
+    end
+    local pane = diff.create_pane()
+    local selected = { rev = graph_entries[1].rev, file = nil }
+    local session = {
+        tab = pane.tab,
+        pane = pane,
+        layout = "left",
+        panels = {},
+        state = { name = "log", profile = nil },
+    }
+
+    local function commit_files()
+        return sources.commit_files(selected.rev, vcs)
+    end
+
+    local function show_file(entry)
+        if not entry or not entry.file or entry.file == "" then
+            return
+        end
+        local before = selected.rev
+                and sources.at_rev(entry.file, vcs, selected.rev)
+            or ""
+        local work_buf = diff.show_file(pane, entry.file, before)
+        mark_no_lsp(work_buf)
+    end
+
+    session.build_panels = function()
+        for _, panel in ipairs(session.panels) do
+            pcall(panel.close)
+        end
+        session.panels = {}
+        local splits = session.layout == "top"
+                and { "topleft split", "belowright vsplit" }
+            or { "topleft vsplit", "belowright split" }
+        local function panel_opts(split)
+            return {
+                split = split,
+                listing_style = "list",
+                tree_style = config.tree_style,
+                tree_indent = config.tree_indent,
+                width = config.panel_width,
+                page_size = config.page_size,
+                cwd = vim.fn.getcwd(),
+                on_layout = function()
+                    M.set_layout()
+                end,
+            }
+        end
+        api.nvim_set_current_win(pane.base_win)
+        local graph = panel_module.create(graph_entries, function(_, entry)
+            selected.rev = entry.rev
+            selected.file = nil
+            session.panels[2].refresh(commit_files())
+            diff.clear(pane)
+        end, nil, panel_opts(splits[1]))
+        session.panels[1] = graph
+        api.nvim_set_current_win(graph.win)
+        local files = panel_module.create(commit_files(), function(file)
+            selected.file = file
+            show_file { file = file }
+        end, nil, panel_opts(splits[2]))
+        session.panels[2] = files
+        if session.layout == "left" then
+            for _, panel in ipairs(session.panels) do
+                api.nvim_win_set_width(panel.win, config.panel_width)
+                api.nvim_win_set_height(
+                    panel.win,
+                    math.max(3, math.floor(vim.o.lines / 2))
+                )
+            end
+        else
+            for _, panel in ipairs(session.panels) do
+                api.nvim_win_set_width(
+                    panel.win,
+                    math.max(10, math.floor(vim.o.columns / 2))
+                )
+                api.nvim_win_set_height(
+                    panel.win,
+                    math.min(
+                        config.panel_width,
+                        math.max(6, math.floor(vim.o.lines / 3))
+                    )
+                )
+            end
+        end
+        diff.equalize_wins(
+            pane.base_win,
+            pane.work_win,
+            session.layout == "left" and config.panel_width or 0
+        )
+        block_diff_tab(session.tab)
+        api.nvim_set_current_win(graph.win)
+    end
+
+    session.rebuild_panels = function()
+        session.build_panels()
+    end
+
+    session.refresh_panel = function()
+        graph_entries = sources.repo_log_graph(vcs)
+        if session.panels[1] then
+            session.panels[1].refresh(graph_entries)
+        end
+        if session.panels[2] then
+            session.panels[2].refresh(commit_files())
+        end
+    end
+
+    session.build_panels()
+    set_tab_title(pane.tab, titled(config.log_tab_title, ""))
+    views[pane.tab] = session
+    config = config_snapshot
+    return session.panels
+end
+
 function M.log(args)
+    local file = vim.trim(tostring(args or ""))
+    if file == "" then
+        return M.repo_log()
+    end
     return log_view(args, true)
 end
 
@@ -831,6 +982,20 @@ function M.set_layout(layout)
     if not view then
         return
     end
+    if view.rebuild_panels then
+        local target = layout
+        if target ~= "left" and target ~= "top" then
+            target = view.layout == "top" and "left" or "top"
+        end
+        if target == view.layout then
+            return
+        end
+        view.layout = target
+        view.rebuild_panels()
+        local panel = view.panels and view.panels[1]
+        M.rebalance(tab, panel and panel.win)
+        return view.panels
+    end
     local group = window_group(view)
     if not group or not group.panel then
         return
@@ -853,14 +1018,21 @@ function M.set_layout(layout)
     block_window_keys(api.nvim_win_get_buf(group.panel))
 end
 
+local function close_panels(view)
+    local panels = view.panels or (view.panel and { view.panel } or {})
+    for _, panel in ipairs(panels) do
+        pcall(panel.close)
+    end
+    view.panels = nil
+    view.panel = nil
+end
+
 function M.close()
     local tab, view = focused_view()
     if not view then
         return
     end
-    if view.panel then
-        pcall(view.panel.close)
-    end
+    close_panels(view)
     views[tab] = nil
     if api.nvim_tabpage_is_valid(tab) then
         vim.cmd(("tabclose %d"):format(api.nvim_tabpage_get_number(tab)))
@@ -869,8 +1041,9 @@ end
 
 function M.focus_files()
     local _, view = focused_view()
-    if view and view.panel and api.nvim_win_is_valid(view.panel.win) then
-        api.nvim_set_current_win(view.panel.win)
+    local panel = view and primary_panel(view)
+    if panel and api.nvim_win_is_valid(panel.win) then
+        api.nvim_set_current_win(panel.win)
     end
 end
 
@@ -879,9 +1052,10 @@ function M.toggle_files()
     if not view then
         return
     end
-    if view.panel and api.nvim_win_is_valid(view.panel.win) then
-        view.panel.close()
-        view.panel = nil
+    if #panel_wins(view) > 0 then
+        close_panels(view)
+    elseif view.build_panels then
+        view.build_panels()
     elseif view.build_panel then
         view.build_panel()
     else
@@ -904,10 +1078,10 @@ end
 
 local function navigate(step)
     local _, view = focused_view()
-    if not view or not view.panel then
+    local panel = view and primary_panel(view)
+    if not panel then
         return
     end
-    local panel = view.panel
     if not api.nvim_win_is_valid(panel.win) then
         return
     end
@@ -928,10 +1102,11 @@ end
 
 local function page(step)
     local _, view = focused_view()
-    if not view or not view.panel or not view.panel.set_page then
+    local panel = view and primary_panel(view)
+    if not panel or not panel.set_page then
         return
     end
-    view.panel.set_page((view.panel.page or 1) + step)
+    panel.set_page((panel.page or 1) + step)
 end
 
 function M.next_page()
@@ -944,14 +1119,15 @@ end
 
 function M.goto_page(target)
     local _, view = focused_view()
-    if not view or not view.panel or not view.panel.set_page then
+    local panel = view and primary_panel(view)
+    if not panel or not panel.set_page then
         return
     end
     local number = tonumber(target)
     if not number then
         return
     end
-    view.panel.set_page(number)
+    panel.set_page(number)
 end
 
 function M.swap_dirs()

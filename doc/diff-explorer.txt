@@ -24,13 +24,18 @@ COMMANDS					*diff-commands*
 					lists revisions. Selecting one loads that
 					revision as the baseline.
 
-:DiffLog [file]				Show the same file history as a Unicode graph.
-					The panel draws branch lines and commit nodes with
-					theme colors. Selecting a commit loads the file at
-					that revision as the baseline. Press K on a commit
-					to see its hash, author, date when available, and
-					description. Without a file argument, the current
-					buffer is used.
+:DiffLog [file]				Show a Unicode commit graph for git, hg, or
+					jj. With a file argument, one panel lists that
+					file's history. Selecting a commit loads the file
+					at that revision as the baseline. Without an
+					argument, two panels open on the left. The first
+					lists the repository graph, and the second lists
+					files changed by the focused commit. Moving the
+					cursor in the graph refreshes the file panel.
+					Selecting a file shows it at that commit on the
+					left and the worktree version on the right. Press
+					K on a commit for its hash, author, date when
+					available, and description.
 
 :DiffMerge				Show conflicted files in a three-way view.
 					Columns are ours, base, and theirs. The ours
@@ -70,6 +75,11 @@ COMMANDS					*diff-commands*
 
 :DiffLayout [left|top]			Switch the panel to the left or above the diff
 					windows. Without an argument it toggles.
+
+In the two-panel log, the left layout stacks the graph above the file list.
+The top layout places them side by side above the diff windows. `L` toggles
+both panels together. `:DiffToggleFiles` hides or restores both panels, and
+`:DiffFocusFiles` moves to the graph panel.
 
 In the panel, `L` toggles the layout. In the top layout, `<C-Up>` and
 `<C-Down>` resize the panel height. In Diff tabs, `<C-w>h/j/k/l` still move

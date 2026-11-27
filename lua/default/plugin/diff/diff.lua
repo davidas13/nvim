@@ -100,6 +100,7 @@ function M.show_file(pane, file, before)
     end
     vim.bo[work_buf].bufhidden = "hide"
     M.set_win_buf(pane.work_win, work_buf)
+    M.set_win_buf(pane.base_win, pane.base_buf)
     set_base_lines(pane.base_buf, before)
     local ft = vim.bo[work_buf].filetype
     if ft == "" then
