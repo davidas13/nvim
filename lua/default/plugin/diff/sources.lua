@@ -295,6 +295,12 @@ local function entries_from_graph(rows, file, rel, style)
             graph_style = style,
             highlights = row.highlights,
             desc = row.desc,
+            date = row.date,
+            author = row.author,
+            branch_names = row.branch_names,
+            tags = row.tags,
+            parents = row.parents,
+            row_role = row.row_role,
             tooltip = tooltip_lines(row),
             kind = "commit",
         })
@@ -422,6 +428,36 @@ local function graph_entries(root, vcs, rel, file, style)
     local reader = readers[vcs] or raw_git
     local rows = graph_module.render(reader(root, rel), style)
     return entries_from_graph(rows, file, rel, style)
+end
+
+function M.commit_body(rev, vcs)
+    if not rev or not rev:match "^%w+$" then
+        return ""
+    end
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root then
+        return ""
+    end
+    local text
+    if vcs == "git" then
+        text = output({ "git", "show", "-s", "--format=%B", rev }, root)
+    elseif vcs == "hg" then
+        text = output({ "hg", "log", "-r", rev, "-T", "{desc}\n" }, root)
+    else
+        text = output({
+            "jj",
+            "log",
+            "--no-pager",
+            "--color=never",
+            "-r",
+            rev,
+            "-T",
+            "description",
+        }, root)
+    end
+    local cleaned = (text or ""):gsub("\n+$", "")
+    return cleaned
 end
 
 function M.log_graph(file, vcs, style, indent)

@@ -70,6 +70,7 @@ function M.create_pane()
         base_win = base_win,
         work_win = work_win,
         base_buf = base_buf,
+        work_buf = work_buf,
         empty_base_buf = empty_base_buf,
         empty_work_buf = empty_work_buf,
     }
@@ -84,6 +85,27 @@ function M.clear(pane)
     set_base_lines(pane.empty_base_buf, "")
     set_base_lines(pane.empty_work_buf, "")
     M.apply_diff { pane.base_win, pane.work_win }
+end
+
+local function disable_diff(wins)
+    for _, win in ipairs(wins) do
+        if api.nvim_win_is_valid(win) then
+            api.nvim_win_call(win, function()
+                vim.cmd "diffoff!"
+            end)
+        end
+    end
+end
+
+function M.show_info(pane, left_lines, right_lines)
+    if not api.nvim_tabpage_is_valid(pane.tab) then
+        return
+    end
+    M.set_win_buf(pane.base_win, pane.base_buf)
+    M.set_win_buf(pane.work_win, pane.work_buf)
+    set_base_lines(pane.base_buf, table.concat(left_lines or {}, "\n"))
+    set_base_lines(pane.work_buf, table.concat(right_lines or {}, "\n"))
+    disable_diff { pane.base_win, pane.work_win }
 end
 
 function M.show_file(pane, file, before)

@@ -717,7 +717,11 @@ function M.repo_log()
         return
     end
     local pane = diff.create_pane()
-    local selected = { rev = graph_entries[1].rev, file = nil }
+    local selected = {
+        rev = graph_entries[1].rev,
+        file = nil,
+        files_row = 1,
+    }
     local session = {
         tab = pane.tab,
         pane = pane,
@@ -741,6 +745,39 @@ function M.repo_log()
         mark_no_lsp(work_buf)
     end
 
+    local function show_commit_summary(entry)
+        local files = commit_files()
+        local left = {
+            "commit  " .. (entry.full or ""),
+            "rev     " .. (entry.rev or ""),
+            "author  " .. (entry.author or ""),
+            "date    " .. (entry.date or ""),
+            "files   " .. #files,
+        }
+        if entry.parents and #entry.parents > 0 then
+            table.insert(left, "parents " .. table.concat(entry.parents, " "))
+        end
+        if entry.branch_names and #entry.branch_names > 0 then
+            table.insert(
+                left,
+                "branch  " .. table.concat(entry.branch_names, " | ")
+            )
+        end
+        if entry.tags and #entry.tags > 0 then
+            table.insert(left, "tag     " .. table.concat(entry.tags, " | "))
+        end
+        local right = {}
+        local body = sources.commit_body(selected.rev, vcs)
+        if body ~= "" then
+            for line in vim.gsplit(body, "\n", { plain = true }) do
+                table.insert(right, line)
+            end
+        elseif entry.desc and entry.desc ~= "" then
+            table.insert(right, entry.desc)
+        end
+        diff.show_info(pane, left, right)
+    end
+
     session.build_panels = function()
         for _, panel in ipairs(session.panels) do
             pcall(panel.close)
@@ -749,7 +786,7 @@ function M.repo_log()
         local splits = session.layout == "top"
                 and { "topleft split", "belowright vsplit" }
             or { "topleft vsplit", "belowright split" }
-        local function panel_opts(split)
+        local function panel_opts(split, empty_label)
             return {
                 split = split,
                 listing_style = "list",
@@ -759,6 +796,7 @@ function M.repo_log()
                 page_size = config.page_size,
                 cwd = vim.fn.getcwd(),
                 hide_decorations = true,
+                empty_label = empty_label,
                 on_layout = function()
                     M.set_layout()
                 end,
@@ -767,27 +805,33 @@ function M.repo_log()
         api.nvim_set_current_win(pane.base_win)
         local graph = panel_module.create(graph_entries, function(_, entry)
             local files = session.panels[2]
-            local row = 1
             if files and api.nvim_win_is_valid(files.win) then
-                row = api.nvim_win_get_cursor(files.win)[1]
+                selected.files_row = api.nvim_win_get_cursor(files.win)[1]
             end
             selected.rev = entry.rev
             selected.file = nil
+            if entry.row_role == "message" then
+                files.refresh {}
+                show_commit_summary(entry)
+                return
+            end
             local entries = commit_files()
             files.refresh(entries)
             if #entries == 0 then
                 diff.clear(pane)
                 return
             end
-            files.select_index(math.min(row, #entries))
+            files.select_index(math.min(selected.files_row, #entries))
         end, nil, panel_opts(splits[1]))
         session.panels[1] = graph
         api.nvim_set_current_win(graph.win)
         local files = panel_module.create(commit_files(), function(file)
             selected.file = file
             show_file { file = file }
-        end, nil, panel_opts(splits[2]))
+        end, nil, panel_opts(splits[2], "Commit summary"))
         session.panels[2] = files
+        session.panels[1].session = session
+        session.panels[2].session = session
         if #files.entries > 0 then
             files.select_index(1)
         end

@@ -503,6 +503,10 @@ function M.render(raw_commits, style)
             desc = commit and commit.msg or "",
             date = commit and commit.date or "",
             author = commit and commit.author or "",
+            branch_names = commit and commit.branch_names or {},
+            tags = commit and commit.tags or {},
+            parents = commit and commit.parents or {},
+            row_role = row.commit and "metadata" or "message",
             kind = "commit",
         })
     end

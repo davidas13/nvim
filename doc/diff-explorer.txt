@@ -42,15 +42,24 @@ COMMANDS					*diff-commands*
 					at that revision as the baseline. Without an
 					argument, two panels open on the left. The first
 					lists the repository graph, and the second lists
-					files changed by the focused commit. Moving the
-					cursor in the graph refreshes the file panel and
-					previews its focused file. The focused row is kept
-					when the next commit still has that many files,
-					otherwise it moves to the last file. The preview
-					shows the file at that commit on the left and the
-					worktree version on the right. Press K on a commit
-					for its hash, author, date when available, and
-					description.
+					files changed by the focused commit. The metadata
+					row drives the file list. Moving the cursor to a
+					metadata row refreshes the file panel and previews
+					its focused file. The focused row is kept when the
+					next commit still has that many files, otherwise
+					it moves to the last file. The preview shows the
+					file at that commit on the left and the worktree
+					version on the right. The message row drives a
+					commit summary instead. Focusing it empties the
+					file panel and shows Commit summary in place of a
+					file list. The left diff column lists the full
+					hash, short rev, author, date, file count, parents,
+					branch names, and tags. The right column shows the
+					full commit body. Diff is off in this mode and is
+					restored when a metadata row is focused again,
+					along with the previously focused file row. Press
+					K on a commit for its hash, author, date when
+					available, and description.
 
 :DiffMerge				Show conflicted files in a three-way view.
 					Columns are ours, base, and theirs. The ours

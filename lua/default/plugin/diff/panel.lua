@@ -207,6 +207,7 @@ function M.create(entries, on_select, on_cycle, opts)
             opts.tree_indent or {}
         ),
         cwd = opts.cwd or vim.fn.getcwd(),
+        empty_label = opts.empty_label or "No changed files",
         page_size = opts.page_size or 100,
         page = 1,
         page_count = 1,
@@ -324,7 +325,7 @@ function M.create(entries, on_select, on_cycle, opts)
             table.insert(lines, item.label)
         end
         if #lines == 0 then
-            table.insert(lines, "No changed files")
+            table.insert(lines, panel.empty_label or "No changed files")
         end
         vim.bo[buf].modifiable = true
         vim.bo[buf].readonly = false

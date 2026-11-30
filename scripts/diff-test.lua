@@ -1065,7 +1065,7 @@ local function test_should_keep_focused_row_when_commit_changes()
     local focused = panels[2].entries[2]
     local target, rev, count
     for index, entry in ipairs(panels[1].entries) do
-        if entry.rev then
+        if entry.rev and entry.row_role == "metadata" then
             count = (count or 0) + 1
             if count == 2 then
                 target, rev = index, entry.rev
