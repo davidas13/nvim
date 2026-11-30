@@ -427,7 +427,16 @@ local function raw_jj(root, rel)
     return commits
 end
 
-local function child_index(root, vcs, rel)
+function M.repo_log_child_index(vcs)
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root then
+        return {}
+    end
+    return M.build_child_index(root, vcs)
+end
+
+function M.build_child_index(root, vcs, rel)
     local map = {}
     if vcs == "git" then
         local args = { "git", "log", "--format=%h|%p" }
@@ -453,7 +462,17 @@ local function child_index(root, vcs, rel)
     return map
 end
 
-local function graph_entries(root, vcs, rel, file, style, indent, offset, limit)
+local function graph_entries(
+    root,
+    vcs,
+    rel,
+    file,
+    style,
+    indent,
+    offset,
+    limit,
+    child_map
+)
     if not limit then
         local reader = ({ git = raw_git, hg = raw_hg, jj = raw_jj })[vcs]
             or raw_git
@@ -480,8 +499,11 @@ local function graph_entries(root, vcs, rel, file, style, indent, offset, limit)
         end
     end
 
-    local rows =
-        graph_module.render(commits, style, child_index(root, vcs, rel))
+    local rows = graph_module.render(
+        commits,
+        style,
+        child_map or M.build_child_index(root, vcs, rel)
+    )
     local from = first > 1 and 3 or 1
     local to = from + limit * 2 - 1
     local selected = {}
@@ -491,7 +513,7 @@ local function graph_entries(root, vcs, rel, file, style, indent, offset, limit)
     return entries_from_graph(selected, file, rel, style)
 end
 
-function M.repo_log_graph_chunk(vcs, style, indent, offset, limit)
+function M.repo_log_graph_chunk(vcs, style, indent, offset, limit, child_map)
     local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
     local root = M.root(probe, vcs)
     if not root then
@@ -505,7 +527,8 @@ function M.repo_log_graph_chunk(vcs, style, indent, offset, limit)
         style,
         nil,
         offset or 1,
-        limit or 100
+        limit or 100,
+        child_map
     )
     local has_more = #entries >= (limit or 100) * 2
     return entries, has_more

@@ -718,6 +718,7 @@ function M.repo_log()
     local stream_vcs = vcs
     local stream_chunk = math.max(1, config.log_chunk)
     local stream_has_more = false
+    local stream_children = stream and sources.repo_log_child_index(vcs) or nil
     local graph_entries
     if stream then
         graph_entries, stream_has_more = sources.repo_log_graph_chunk(
@@ -725,7 +726,8 @@ function M.repo_log()
             stream_style,
             config.tree_indent,
             1,
-            stream_chunk
+            stream_chunk,
+            stream_children
         )
     else
         graph_entries =
@@ -855,7 +857,7 @@ function M.repo_log()
             panel_opts(splits[1], nil, stream and {
                 stream = true,
                 chunk_size = stream_chunk,
-                window_size = stream_chunk * 3,
+                viewport_window = true,
                 has_more = stream_has_more,
                 fetch_more = function(offset, count)
                     return sources.repo_log_graph_chunk(
@@ -863,7 +865,8 @@ function M.repo_log()
                         stream_style,
                         nil,
                         math.floor((offset - 1) / 2) + 1,
-                        count
+                        count,
+                        stream_children
                     )
                 end,
             } or nil)
@@ -924,7 +927,8 @@ function M.repo_log()
                 stream_style,
                 nil,
                 1,
-                stream_chunk
+                stream_chunk,
+                stream_children
             )
             if session.panels[1] then
                 session.panels[1].refresh(entries, more)

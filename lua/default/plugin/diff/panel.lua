@@ -217,6 +217,7 @@ function M.create(entries, on_select, on_cycle, opts)
         fetch_more = opts.fetch_more,
         chunk_size = opts.chunk_size or 100,
         window_size = opts.window_size or 0,
+        viewport_window = opts.viewport_window or false,
         loading = false,
     }
 
@@ -405,8 +406,12 @@ function M.create(entries, on_select, on_cycle, opts)
             table.insert(panel.all_items, make_item(entry))
         end
         panel.has_more = more and true or false
+        local keep = panel.window_size
+        if panel.viewport_window and api.nvim_win_is_valid(win) then
+            keep = math.max(10, api.nvim_win_get_height(win) + 4)
+        end
         local trimmed = 0
-        while panel.window_size > 0 and #panel.all_items > panel.window_size do
+        while keep > 0 and #panel.all_items > keep do
             table.remove(panel.all_items, 1)
             panel.offset = panel.offset + 1
             trimmed = trimmed + 1

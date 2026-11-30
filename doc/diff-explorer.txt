@@ -183,13 +183,15 @@ Set `page_size` to 0 to show every entry again. Pagination keeps only one page
 in the panel buffer. Directory scanning still walks every file before the view
 opens.
 
-`log_paging` selects how the DiffLog graph panel advances. In `page` mode, the
-default, `N`, `P`, `]p`, and `[p` jump between pages of `page_size` rows. In
-`stream` mode, the panel starts with `log_chunk` commits and appends the next
-chunk when the cursor reaches the `-- More --` line at the bottom. The sentinel
-is not selectable. The panel buffer keeps at most three chunks, so older rows
-are removed and the cursor follows its item. `log_chunk` is measured in
-commits, and each commit takes two rows. `N`, `]p`, and `:DiffNextPage` append
+`log_paging` selects how the DiffLog graph panel advances. In `page` mode,
+`N`, `P`, `]p`, and `[p` jump between pages of `page_size` rows. In `stream`
+mode, the panel starts with `log_chunk` commits and appends the next chunk when
+the cursor reaches the `-- More --` line at the bottom. The sentinel is not
+selectable. The panel buffer keeps about the window height plus four rows, so
+older rows are removed and the cursor follows its item. The parent and child
+index is read once per log session and reused by every chunk. `log_chunk` is
+measured in commits, and each commit takes two rows. `N`, `]p`, and
+`:DiffNextPage` append
 one chunk in stream mode. `:DiffGotoPage` also appends one chunk because page
 numbers do not apply to a stream. Both modes render the same graph rows as the
 full history.

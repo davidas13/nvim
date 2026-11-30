@@ -61,7 +61,9 @@ describe("diff log stream paging", function()
 
     it("should render the same rows in a chunk as in the full graph", function()
         local full = sources.repo_log_graph "git"
-        local chunk = sources.repo_log_graph_chunk("git", "unicode", nil, 1, 2)
+        local children = sources.repo_log_child_index "git"
+        local chunk =
+            sources.repo_log_graph_chunk("git", "unicode", nil, 1, 2, children)
         for index = 1, 4 do
             assert.are.equal(
                 full[index].label,
@@ -96,14 +98,14 @@ describe("diff log stream paging", function()
             focus_row(panels[1], 5)
             lines = buffer_lines(panels[1].buf)
             assert.are.equal(
-                6,
+                7,
                 #lines,
-                "expected the window to stay capped after loading more"
+                "expected all four commits to be visible without trimming"
             )
             assert.are.equal(
-                4,
+                5,
                 vim.api.nvim_win_get_cursor(panels[1].win)[1],
-                "expected the cursor to follow its item after trimming"
+                "expected the cursor to stay on its row without trimming"
             )
         end
     )
@@ -173,6 +175,42 @@ describe("diff log stream paging", function()
         assert.is_true(
             lines[#lines] ~= "-- More --",
             "expected the sentinel to disappear at the end of history"
+        )
+    end)
+
+    it("should trim loaded rows to the viewport height", function()
+        for index = 5, 10 do
+            write(repo .. "/file.txt", "revision " .. index .. "\n")
+            run { "git", "-C", repo, "add", "." }
+            run {
+                "git",
+                "-C",
+                repo,
+                "commit",
+                "-qm",
+                "commit " .. index,
+            }
+        end
+        diff.setup {
+            listing_style = "list",
+            tree_style = "unicode",
+            log_paging = "stream",
+            log_chunk = 2,
+        }
+        local panels = diff.repo_log()
+        for _ = 1, 4 do
+            panels[1].set_page(2)
+        end
+        local limit =
+            math.max(10, vim.api.nvim_win_get_height(panels[1].win) + 4)
+        local lines = buffer_lines(panels[1].buf)
+        assert.is_true(
+            #lines <= limit + 1,
+            "expected at most " .. limit .. " loaded rows plus a sentinel"
+        )
+        assert.is_true(
+            panels[1].offset > 1,
+            "expected older rows to be removed from the window"
         )
     end)
 
