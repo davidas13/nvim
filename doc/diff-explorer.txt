@@ -24,16 +24,16 @@ COMMANDS					*diff-commands*
 					lists revisions. Selecting one loads that
 					revision as the baseline.
 
-:DiffLog [file]				Show a commit graph for git, hg, or jj. Graph
-					glyphs follow `tree_style`. Dash width and lane
-					spacing are fixed at two. There is no
-					bullet node. `┐` opens a branch group and `┘`
-					closes it. Corners use the same dash width as
-					commits. Connector-only rows are not shown. Log
-					panels hide line numbers, list markers, and wrapping.
-					Long descriptions are clipped at the panel edge.
-					Branches
-					use `Type`, merges `Comment`, and lanes `Statement`. With a file argument, one
+:DiffLog [file]				Show a commit graph for git, hg, or jj. The
+					graph uses lane cells with `*` for commits, `M`
+					for merges, and `│─╭╮╰╯├┤┬┴┼` for connectors.
+					Lane spacing is fixed and does not follow
+					`tree_indent`. Connector rows stay in the panel as
+					display rows and cannot be selected. Log panels hide
+					line numbers, list markers, and wrapping. Long
+					descriptions are clipped at the panel edge. Nodes use
+					`Identifier`, lanes `Statement`, forks `Type`, and
+					merge corners `Comment`. With a file argument, one
 					panel lists that file's history. Selecting a commit loads the file
 					at that revision as the baseline. Without an
 					argument, two panels open on the left. The first

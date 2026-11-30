@@ -1,4 +1,4 @@
-local glyphs = require "default.plugin.diff.glyphs"
+local graph_module = require "default.plugin.diff.graph"
 
 local M = {}
 
@@ -238,96 +238,6 @@ function M.history(file, vcs)
     return entries
 end
 
-local NODE = "\1"
-local GRAPH_DASHES = 2
-local GRAPH_SPACES = 2
-
-local function char_width(byte)
-    if byte < 0x80 then
-        return 1
-    elseif byte < 0xE0 then
-        return 2
-    elseif byte < 0xF0 then
-        return 3
-    end
-    return 4
-end
-
-local function graph_map(style)
-    local glyph = glyphs.get(style)
-    return {
-        ["*"] = NODE,
-        ["@"] = NODE,
-        ["o"] = NODE,
-        ["|"] = glyph.vertical,
-        ["/"] = glyph.last,
-        ["\\"] = glyph.branch,
-        ["_"] = glyph.dash,
-        [":"] = glyph.vertical,
-    }
-end
-
-local function render_graph(raw, style, indent, is_last)
-    indent = indent or { branch = 2, vertical = 3 }
-    local glyph = glyphs.get(style)
-    local map = graph_map(style)
-    local mapped = raw:gsub(".", function(char)
-        return map[char] or char
-    end)
-    local node_pos = mapped:find(NODE, 1, true)
-    if not node_pos then
-        return nil
-    end
-    local depth = 0
-    local pos = 1
-    while pos < node_pos do
-        local width = char_width(mapped:byte(pos))
-        local char = mapped:sub(pos, pos + width - 1)
-        if char == glyph.vertical then
-            depth = depth + 1
-        end
-        pos = pos + width
-    end
-    local parts = {}
-    local spaces = string.rep(" ", GRAPH_SPACES)
-    for _ = 1, depth do
-        table.insert(parts, glyph.vertical .. spaces)
-    end
-    local dashes = depth > 0 and GRAPH_DASHES - 1 or GRAPH_DASHES
-    local node_glyph = is_last and glyph.last or glyph.branch
-    table.insert(parts, node_glyph .. string.rep(glyph.dash, dashes))
-    return table.concat(parts) .. " "
-end
-
-local function add_corner(entry, style, corner)
-    if not entry.graph then
-        return
-    end
-    if entry.corner == corner then
-        return
-    end
-    local glyph = glyphs.get(style)
-    local trimmed = entry.graph:gsub("%s+$", "")
-    if entry.corner then
-        local old = entry.corner
-        if trimmed:sub(-#old) == old then
-            trimmed = trimmed:sub(1, -#old - 1) .. corner
-        end
-    else
-        local single = glyph.branch .. glyph.dash
-        if trimmed:sub(-#single) == single then
-            trimmed = trimmed:sub(1, -#single - 1)
-                .. glyph.branch
-                .. glyph.dash
-                .. glyph.dash
-        end
-        trimmed = trimmed .. corner
-    end
-    entry.graph = trimmed .. " "
-    entry.corner = corner
-    entry.label = entry.graph .. entry.rev .. "  " .. (entry.desc or "")
-end
-
 local function log_entry(
     file,
     rel,
@@ -372,94 +282,154 @@ local function append_path(args, rel)
     end
 end
 
-local function match_graph_line(line, vcs)
-    if vcs == "git" then
-        return line:match "()(%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
-    elseif vcs == "hg" then
-        return line:match "()(%d+:%x+)|(%x+)|([^|]*)|([^|]*)|(.+)$"
-    end
-    return line:match "()(%a+)|(%x+)|([^|]*)|(.*)$"
+local function parse_git_line(line)
+    return line:match "(%x+)|([^|]*)|(%x+)|([^|]*)|([^|]*)|(.+)$"
 end
 
-local function graph_entries(root, vcs, rel, file, style, indent)
+local function entries_from_graph(rows, file, rel, style)
     local entries = {}
-    local args
-    if vcs == "git" then
-        args = {
-            "git",
-            "log",
-            "--graph",
-            "--format=%h|%H|%ad|%an|%s",
-            "--date=short",
-            "--color=never",
-        }
-        if rel and rel ~= "" then
-            table.insert(args, "--follow")
-        end
-        append_path(args, rel)
-    elseif vcs == "hg" then
-        args = {
-            "hg",
-            "log",
-            "-G",
-            "--color",
-            "never",
-            "-T",
-            "{rev}:{node|short}|{node}|{date|shortdate}|{author}|{desc|firstline}\n",
-        }
-        if rel and rel ~= "" then
-            table.insert(args, "-f")
-        end
-        append_path(args, rel)
-    else
-        local template = "change_id.short() \"|\" commit_id.short() \"|\""
-            .. " author.name() \"|\" description.first_line() \"\\n\""
-        args = { "jj", "log", "--no-pager", "--color=never", "-T", template }
-        append_path(args, rel)
-    end
-    local text = output(args, root)
-    local total = 0
-    for line in vim.gsplit(text, "\n", { plain = true }) do
-        if match_graph_line(line, vcs) then
-            total = total + 1
-        end
-    end
-    local glyph = glyphs.get(style)
-    local commit_index = 0
-    local last
-    for line in vim.gsplit(text, "\n", { plain = true }) do
-        local start, rev, full, date, author, desc = match_graph_line(line, vcs)
-        if start then
-            commit_index = commit_index + 1
-            local prefix = render_graph(
-                line:sub(1, start - 1),
-                style,
-                indent,
-                commit_index == total
+    for _, row in ipairs(rows) do
+        if row.commit then
+            table.insert(
+                entries,
+                log_entry(
+                    file or "",
+                    rel or "",
+                    row.graph,
+                    row.commit.hash,
+                    row.commit.full,
+                    row.commit.date or "",
+                    row.commit.author or "",
+                    row.commit.msg or "",
+                    style
+                )
             )
-            if vcs == "jj" then
-                local jj_author, jj_desc = date, author
-                date, author, desc = "", jj_author, jj_desc
-            end
-            last = log_entry(
-                file or "",
-                rel or "",
-                prefix,
-                rev,
-                full,
-                date or "",
-                author,
-                desc,
-                style
-            )
-            table.insert(entries, last)
-        elseif last and last.graph and line:find("\\", 1, true) then
-            add_corner(last, style, glyph.open)
-        elseif last and last.graph and line:find("/", 1, true) then
-            add_corner(last, style, glyph.close)
+        else
+            table.insert(entries, {
+                file = "",
+                rel = "",
+                label = row.graph,
+                graph = row.graph,
+                graph_style = style,
+                kind = "graph",
+            })
         end
     end
     return entries
+end
+
+local function normalize_parent(parent)
+    if not parent or parent == "" or parent:sub(1, 3) == "-1:" then
+        return nil
+    end
+    return parent:match ".-:([%w]+)$" or parent
+end
+
+local function raw_git(root, rel)
+    local args = {
+        "git",
+        "log",
+        "--format=%h|%p|%H|%ad|%an|%s",
+        "--date=short",
+        "--color=never",
+        "--date-order",
+    }
+    append_path(args, rel)
+    local commits = {}
+    for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
+        local hash, parents, full, date, author, msg = parse_git_line(line)
+        if hash then
+            table.insert(commits, {
+                hash = hash,
+                parents = vim.split(parents or "", " ", { plain = true }),
+                full = full,
+                date = date,
+                author = author,
+                msg = msg,
+            })
+        end
+    end
+    return commits
+end
+
+local function normalize_hg_parent(parent)
+    parent = normalize_parent(parent)
+    if parent and parent:match "^%x+$" then
+        return parent:sub(1, 12)
+    end
+    return parent
+end
+
+local function raw_hg(root, rel)
+    local args = {
+        "hg",
+        "log",
+        "--color",
+        "never",
+        "-T",
+        "{node|short}|{p1}|{p2}|{node}|{date|shortdate}|{author}|{desc|firstline}\n",
+    }
+    append_path(args, rel)
+    local commits = {}
+    for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
+        local hash, p1, p2, full, date, author, msg =
+            line:match "([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.+)$"
+        if hash and hash ~= "" then
+            local parents = {}
+            for _, parent in ipairs {
+                normalize_hg_parent(p1),
+                normalize_hg_parent(p2),
+            } do
+                if parent then
+                    table.insert(parents, parent)
+                end
+            end
+            table.insert(commits, {
+                hash = hash,
+                parents = parents,
+                full = full,
+                date = date,
+                author = author,
+                msg = msg,
+            })
+        end
+    end
+    return commits
+end
+
+local function raw_jj(root, rel)
+    local template = "change_id.short() \"|\" commit_id.short() \"|\""
+        .. " author.name() \"|\" description.first_line() \"\\n\""
+    local args = { "jj", "log", "--no-pager", "--color=never", "-T", template }
+    append_path(args, rel)
+    local commits = {}
+    for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
+        local hash, full, author, msg = line:match "([%a]+)|(%x+)|([^|]*)|(.*)$"
+        if hash then
+            table.insert(commits, {
+                hash = hash,
+                parents = {},
+                full = full,
+                date = "",
+                author = author,
+                msg = msg,
+            })
+        end
+    end
+    for index, commit in ipairs(commits) do
+        local parent = commits[index + 1]
+        if parent then
+            commit.parents = { parent.hash }
+        end
+    end
+    return commits
+end
+
+local function graph_entries(root, vcs, rel, file, style)
+    local readers = { git = raw_git, hg = raw_hg, jj = raw_jj }
+    local reader = readers[vcs] or raw_git
+    local rows = graph_module.build(reader(root, rel), style)
+    return entries_from_graph(rows, file, rel, style)
 end
 
 function M.log_graph(file, vcs, style, indent)

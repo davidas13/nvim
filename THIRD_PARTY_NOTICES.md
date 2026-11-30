@@ -6,6 +6,34 @@ is stored here.
 
 ## Code taken from a third party
 
+`lua/default/plugin/diff/graph.lua` adapts the lane assignment and connector
+model from gitgraph.nvim at https://github.com/isakbm/gitgraph.nvim.
+The original implementation is `lua/gitgraph/core.lua`. The port keeps the
+parent and child lane model but omits the plugin buffer and hook layer.
+gitgraph.nvim is MIT licensed.
+
+MIT License
+
+Copyright (c) 2024 Isak Buhl-Mortensen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 `lua/default/plugin/snacks/picker.lua` contains the `copy_file_path`,
 `search_in_directory`, and `diff` actions from Rico Berger's post
 "Neovim: Extend snacks.nvim Explorer" at

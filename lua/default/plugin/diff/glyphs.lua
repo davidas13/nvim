@@ -25,11 +25,23 @@ end
 
 function M.hl_for(char, style)
     local glyph = M.get(style)
-    if char == glyph.vertical or char == glyph.dash then
+    if char == "*" or char == "M" then
+        return "Identifier"
+    elseif char == glyph.vertical or char == glyph.dash or char == "+" then
         return "Statement"
-    elseif char == glyph.branch or char == glyph.open then
+    elseif char == glyph.branch or char == "┬" or char == "┼" then
         return "Type"
-    elseif char == glyph.last or char == glyph.close then
+    elseif
+        char == glyph.last
+        or char == glyph.open
+        or char == glyph.close
+        or char == "╭"
+        or char == "╮"
+        or char == "╰"
+        or char == "╯"
+        or char == "┤"
+        or char == "┴"
+    then
         return "Comment"
     end
     return nil
