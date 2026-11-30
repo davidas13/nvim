@@ -805,7 +805,12 @@ function M.repo_log()
         api.nvim_set_current_win(pane.base_win)
         local graph = panel_module.create(graph_entries, function(_, entry)
             local files = session.panels[2]
-            if files and api.nvim_win_is_valid(files.win) then
+            if
+                entry.row_role ~= "message"
+                and files
+                and #files.entries > 0
+                and api.nvim_win_is_valid(files.win)
+            then
                 selected.files_row = api.nvim_win_get_cursor(files.win)[1]
             end
             selected.rev = entry.rev
@@ -825,8 +830,12 @@ function M.repo_log()
         end, nil, panel_opts(splits[1]))
         session.panels[1] = graph
         api.nvim_set_current_win(graph.win)
-        local files = panel_module.create(commit_files(), function(file)
+        local files
+        files = panel_module.create(commit_files(), function(file)
             selected.file = file
+            if api.nvim_win_is_valid(files.win) then
+                selected.files_row = api.nvim_win_get_cursor(files.win)[1]
+            end
             show_file { file = file }
         end, nil, panel_opts(splits[2], "Commit summary"))
         session.panels[2] = files

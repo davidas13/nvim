@@ -325,7 +325,7 @@ function M.create(entries, on_select, on_cycle, opts)
             table.insert(lines, item.label)
         end
         if #lines == 0 then
-            table.insert(lines, panel.empty_label or "No changed files")
+            table.insert(lines, panel.empty_label)
         end
         vim.bo[buf].modifiable = true
         vim.bo[buf].readonly = false

@@ -43,6 +43,7 @@ describe("diff log commit summary", function()
         run { "git", "-C", repo, "add", "." }
         run { "git", "-C", repo, "commit", "-qm", "first commit" }
         write(repo .. "/file.txt", "two\n")
+        write(repo .. "/other.txt", "second file\n")
         run { "git", "-C", repo, "add", "." }
         run { "git", "-C", repo, "commit", "-qm", "second commit" }
         vim.cmd.cd(repo)
@@ -63,7 +64,7 @@ describe("diff log commit summary", function()
         assert.are.equal(0, #panels[2].entries, "file list is empty")
         assert.is_true(left:find("commit  ", 1, true) ~= nil, "commit hash")
         assert.is_true(left:find("author  Test", 1, true) ~= nil, "author")
-        assert.is_true(left:find("files   1", 1, true) ~= nil, "file count")
+        assert.is_true(left:find("files   2", 1, true) ~= nil, "file count")
         assert.is_true(
             right:find("second commit", 1, true) ~= nil,
             "commit body"
@@ -83,6 +84,24 @@ describe("diff log commit summary", function()
         assert.is_true(
             vim.api.nvim_win_get_option(pane.base_win, "diff"),
             "diff enabled in file mode"
+        )
+    end)
+
+    it("should restore the focused file row after summary mode", function()
+        local panels = diff.repo_log()
+        focus_row(panels[2], 2)
+        local expected_file = panels[2].entries[2].file
+        focus_row(panels[1], 2)
+        focus_row(panels[1], 1)
+        assert.are.equal(
+            2,
+            vim.api.nvim_win_get_cursor(panels[2].win)[1],
+            "expected file row 2 after returning from summary mode"
+        )
+        assert.are.equal(
+            expected_file,
+            panels[2].entries[2].file,
+            "expected the same focused file after returning from summary mode"
         )
     end)
 end)

@@ -20,7 +20,7 @@ function M.lock_wins(wins)
     end
 end
 
-function M.apply_diff(wins)
+local function disable_diff(wins)
     for _, win in ipairs(wins) do
         if api.nvim_win_is_valid(win) then
             api.nvim_win_call(win, function()
@@ -28,6 +28,10 @@ function M.apply_diff(wins)
             end)
         end
     end
+end
+
+function M.apply_diff(wins)
+    disable_diff(wins)
     for _, win in ipairs(wins) do
         if api.nvim_win_is_valid(win) then
             api.nvim_win_call(win, function()
@@ -85,16 +89,6 @@ function M.clear(pane)
     set_base_lines(pane.empty_base_buf, "")
     set_base_lines(pane.empty_work_buf, "")
     M.apply_diff { pane.base_win, pane.work_win }
-end
-
-local function disable_diff(wins)
-    for _, win in ipairs(wins) do
-        if api.nvim_win_is_valid(win) then
-            api.nvim_win_call(win, function()
-                vim.cmd "diffoff!"
-            end)
-        end
-    end
 end
 
 function M.show_info(pane, left_lines, right_lines)
