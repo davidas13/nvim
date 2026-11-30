@@ -452,6 +452,12 @@ function M.create(entries, on_select, on_cycle, opts)
     end
 
     local function set_page(page, suppress_select)
+        if panel.stream then
+            if page > panel.page then
+                load_more()
+            end
+            return
+        end
         if panel.page_size <= 0 then
             return
         end

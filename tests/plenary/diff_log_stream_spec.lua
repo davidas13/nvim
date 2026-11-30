@@ -108,6 +108,52 @@ describe("diff log stream paging", function()
         end
     )
 
+    it("should load the next chunk from set_page in stream mode", function()
+        diff.setup {
+            listing_style = "list",
+            tree_style = "unicode",
+            log_paging = "stream",
+            log_chunk = 2,
+        }
+        local panels = diff.repo_log()
+        local before = #buffer_lines(panels[1].buf)
+        panels[1].set_page(2)
+        local after = #buffer_lines(panels[1].buf)
+        assert.is_true(after > before, "expected set_page to append a chunk")
+    end)
+
+    it("should keep loaded rows aligned with the full graph", function()
+        diff.setup {
+            listing_style = "list",
+            tree_style = "unicode",
+            log_paging = "stream",
+            log_chunk = 2,
+        }
+        local panels = diff.repo_log()
+        local full = sources.repo_log_graph "git"
+        local seen = {}
+        for _ = 1, 4 do
+            local lines = buffer_lines(panels[1].buf)
+            local offset = panels[1].offset
+            for index, line in ipairs(lines) do
+                if line ~= "-- More --" then
+                    seen[offset + index - 1] = line
+                end
+            end
+            if lines[#lines] ~= "-- More --" then
+                break
+            end
+            focus_row(panels[1], #lines)
+        end
+        for index, expected in ipairs(full) do
+            assert.are.equal(
+                expected.label,
+                seen[index],
+                "expected global row " .. index .. " to match the full graph"
+            )
+        end
+    end)
+
     it("should keep page mode when stream mode is not selected", function()
         diff.setup {
             listing_style = "list",
