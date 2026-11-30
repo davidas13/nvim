@@ -154,6 +154,28 @@ describe("diff log stream paging", function()
         end
     end)
 
+    it("should stop loading after the history is exhausted", function()
+        diff.setup {
+            listing_style = "list",
+            tree_style = "unicode",
+            log_paging = "stream",
+            log_chunk = 2,
+        }
+        local panels = diff.repo_log()
+        for _ = 1, 6 do
+            panels[1].set_page(2)
+        end
+        local lines = buffer_lines(panels[1].buf)
+        assert.is_true(
+            #lines > 0,
+            "expected the panel to stay populated after repeated next page"
+        )
+        assert.is_true(
+            lines[#lines] ~= "-- More --",
+            "expected the sentinel to disappear at the end of history"
+        )
+    end)
+
     it("should keep page mode when stream mode is not selected", function()
         diff.setup {
             listing_style = "list",

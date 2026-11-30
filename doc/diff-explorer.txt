@@ -189,8 +189,10 @@ default, `N`, `P`, `]p`, and `[p` jump between pages of `page_size` rows. In
 chunk when the cursor reaches the `-- More --` line at the bottom. The sentinel
 is not selectable. The panel buffer keeps at most three chunks, so older rows
 are removed and the cursor follows its item. `log_chunk` is measured in
-commits, and each commit takes two rows. Both modes render the same graph rows
-as the full history.
+commits, and each commit takes two rows. `N`, `]p`, and `:DiffNextPage` append
+one chunk in stream mode. `:DiffGotoPage` also appends one chunk because page
+numbers do not apply to a stream. Both modes render the same graph rows as the
+full history.
 
 In tree mode, pages that start inside a folder pin that folder chain as real
 lines above the entries in the panel buffer. The header follows the first entry,
