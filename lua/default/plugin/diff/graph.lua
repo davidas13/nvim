@@ -318,7 +318,7 @@ local function mark_connectors(graph, sym)
     end
 end
 
-function M.build(raw_commits, style)
+function M.build(raw_commits, style, child_map)
     local sym = symbols(style)
     local commits = {}
     for _, commit in ipairs(raw_commits) do
@@ -335,6 +335,25 @@ function M.build(raw_commits, style)
                     parents = {},
                     children = { commit.hash },
                 }
+            end
+        end
+    end
+    for hash, children in pairs(child_map or {}) do
+        local entry = commits[hash]
+        if not entry then
+            entry = { hash = hash, parents = {}, children = {} }
+            commits[hash] = entry
+        end
+        for _, child in ipairs(children) do
+            local seen = false
+            for _, existing in ipairs(entry.children) do
+                if existing == child then
+                    seen = true
+                    break
+                end
+            end
+            if not seen then
+                table.insert(entry.children, child)
             end
         end
     end
@@ -430,8 +449,8 @@ local function field_values(commit)
     return values
 end
 
-function M.render(raw_commits, style)
-    local graph = M.build(raw_commits, style)
+function M.render(raw_commits, style, child_map)
+    local graph = M.build(raw_commits, style, child_map)
     local width = 0
     for _, row in ipairs(graph) do
         width = math.max(width, row.cells_count)

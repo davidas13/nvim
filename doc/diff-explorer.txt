@@ -112,9 +112,10 @@ or resize windows are disabled. Other `<C-w>` combinations keep their usual
 behavior.
 
 In the panel, `N` and `P` move to the next and previous page. `]p` and `[p` do
-the same. `n` and `p` move to the next and previous file entry. The panel winbar
-shows the current page, page size, and root path. Press `K` on a file or folder
-row to
+the same. `n` and `p` move to the next and previous file entry. In `stream`
+mode the winbar shows the loaded row count instead of the page number, and
+reaching the `-- More --` line loads the next chunk. Press `K` on a file or
+folder row to
 show its path relative to the panel root in a floating tooltip. The tooltip
 closes when the cursor moves or the panel loses focus.
 
@@ -161,6 +162,8 @@ that project only.
 	tree_style		"unicode" or "ascii"
 	tree_indent		{ branch = 2, vertical = 3 }
 	page_size		100
+	log_paging		"page" or "stream"
+	log_chunk		200
 	panel_width		40
 	panel_height	5
 	tab_title		"Diff"
@@ -179,6 +182,15 @@ layout. The left layout keeps using `panel_width`.
 Set `page_size` to 0 to show every entry again. Pagination keeps only one page
 in the panel buffer. Directory scanning still walks every file before the view
 opens.
+
+`log_paging` selects how the DiffLog graph panel advances. In `page` mode, the
+default, `N`, `P`, `]p`, and `[p` jump between pages of `page_size` rows. In
+`stream` mode, the panel starts with `log_chunk` commits and appends the next
+chunk when the cursor reaches the `-- More --` line at the bottom. The sentinel
+is not selectable. The panel buffer keeps at most three chunks, so older rows
+are removed and the cursor follows its item. `log_chunk` is measured in
+commits, and each commit takes two rows. Both modes render the same graph rows
+as the full history.
 
 In tree mode, pages that start inside a folder pin that folder chain as real
 lines above the entries in the panel buffer. The header follows the first entry,

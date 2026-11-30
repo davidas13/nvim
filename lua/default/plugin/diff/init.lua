@@ -69,6 +69,8 @@ local config = {
     tree_style = "unicode", -- or ascii
     tree_indent = { branch = 1, vertical = 2 },
     page_size = 100,
+    log_paging = "page",
+    log_chunk = 200,
     panel_width = 50,
     panel_height = 5,
     tab_title = "Diff",
@@ -154,6 +156,8 @@ function M.setup(opts)
             )
         or config.tree_indent
     config.page_size = opts.page_size or config.page_size
+    config.log_paging = opts.log_paging or config.log_paging
+    config.log_chunk = opts.log_chunk or config.log_chunk
     config.panel_width = opts.panel_width or config.panel_width
     config.panel_height = opts.panel_height or config.panel_height
     config.tab_title = opts.tab_title or config.tab_title
@@ -709,8 +713,24 @@ function M.repo_log()
         config = config_snapshot
         return
     end
-    local graph_entries =
-        sources.repo_log_graph(vcs, config.tree_style, config.tree_indent)
+    local stream = config.log_paging == "stream"
+    local stream_style = config.tree_style
+    local stream_vcs = vcs
+    local stream_chunk = math.max(1, config.log_chunk)
+    local stream_has_more = false
+    local graph_entries
+    if stream then
+        graph_entries, stream_has_more = sources.repo_log_graph_chunk(
+            vcs,
+            stream_style,
+            config.tree_indent,
+            1,
+            stream_chunk
+        )
+    else
+        graph_entries =
+            sources.repo_log_graph(vcs, config.tree_style, config.tree_indent)
+    end
     if #graph_entries == 0 then
         vim.notify("Diff: no commits", vim.log.levels.WARN)
         config = config_snapshot
@@ -786,8 +806,8 @@ function M.repo_log()
         local splits = session.layout == "top"
                 and { "topleft split", "belowright vsplit" }
             or { "topleft vsplit", "belowright split" }
-        local function panel_opts(split, empty_label)
-            return {
+        local function panel_opts(split, empty_label, extra)
+            local opts = {
                 split = split,
                 listing_style = "list",
                 tree_style = config.tree_style,
@@ -801,33 +821,53 @@ function M.repo_log()
                     M.set_layout()
                 end,
             }
+            return vim.tbl_extend("force", opts, extra or {})
         end
         api.nvim_set_current_win(pane.base_win)
-        local graph = panel_module.create(graph_entries, function(_, entry)
-            local files = session.panels[2]
-            if
-                entry.row_role ~= "message"
-                and files
-                and #files.entries > 0
-                and api.nvim_win_is_valid(files.win)
-            then
-                selected.files_row = api.nvim_win_get_cursor(files.win)[1]
-            end
-            selected.rev = entry.rev
-            selected.file = nil
-            if entry.row_role == "message" then
-                files.refresh {}
-                show_commit_summary(entry)
-                return
-            end
-            local entries = commit_files()
-            files.refresh(entries)
-            if #entries == 0 then
-                diff.clear(pane)
-                return
-            end
-            files.select_index(math.min(selected.files_row, #entries))
-        end, nil, panel_opts(splits[1]))
+        local graph = panel_module.create(
+            graph_entries,
+            function(_, entry)
+                local files = session.panels[2]
+                if
+                    entry.row_role ~= "message"
+                    and files
+                    and #files.entries > 0
+                    and api.nvim_win_is_valid(files.win)
+                then
+                    selected.files_row = api.nvim_win_get_cursor(files.win)[1]
+                end
+                selected.rev = entry.rev
+                selected.file = nil
+                if entry.row_role == "message" then
+                    files.refresh {}
+                    show_commit_summary(entry)
+                    return
+                end
+                local entries = commit_files()
+                files.refresh(entries)
+                if #entries == 0 then
+                    diff.clear(pane)
+                    return
+                end
+                files.select_index(math.min(selected.files_row, #entries))
+            end,
+            nil,
+            panel_opts(splits[1], nil, stream and {
+                stream = true,
+                chunk_size = stream_chunk,
+                window_size = stream_chunk * 3,
+                has_more = stream_has_more,
+                fetch_more = function(offset, count)
+                    return sources.repo_log_graph_chunk(
+                        stream_vcs,
+                        stream_style,
+                        nil,
+                        math.floor((offset - 1) / 2) + 1,
+                        count
+                    )
+                end,
+            } or nil)
+        )
         session.panels[1] = graph
         api.nvim_set_current_win(graph.win)
         local files
@@ -878,10 +918,26 @@ function M.repo_log()
     end
 
     session.refresh_panel = function()
-        graph_entries =
-            sources.repo_log_graph(vcs, config.tree_style, config.tree_indent)
-        if session.panels[1] then
-            session.panels[1].refresh(graph_entries)
+        if stream then
+            local entries, more = sources.repo_log_graph_chunk(
+                stream_vcs,
+                stream_style,
+                nil,
+                1,
+                stream_chunk
+            )
+            if session.panels[1] then
+                session.panels[1].refresh(entries, more)
+            end
+        else
+            graph_entries = sources.repo_log_graph(
+                vcs,
+                config.tree_style,
+                config.tree_indent
+            )
+            if session.panels[1] then
+                session.panels[1].refresh(graph_entries)
+            end
         end
         if session.panels[2] then
             session.panels[2].refresh(commit_files())

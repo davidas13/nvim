@@ -211,6 +211,13 @@ function M.create(entries, on_select, on_cycle, opts)
         page_size = opts.page_size or 100,
         page = 1,
         page_count = 1,
+        stream = opts.stream or false,
+        offset = 1,
+        has_more = opts.has_more or false,
+        fetch_more = opts.fetch_more,
+        chunk_size = opts.chunk_size or 100,
+        window_size = opts.window_size or 0,
+        loading = false,
     }
 
     local function item_row(row)
@@ -282,7 +289,13 @@ function M.create(entries, on_select, on_cycle, opts)
 
     local function render_page()
         local all = panel.all_items
-        if panel.page_size > 0 then
+        if panel.stream then
+            panel.view_items = all
+            vim.wo[win].winbar = (" Stream | %d loaded | root: %s"):format(
+                #all,
+                vim.fn.fnamemodify(panel.cwd, ":~:.")
+            )
+        elseif panel.page_size > 0 then
             panel.page_count = math.max(1, math.ceil(#all / panel.page_size))
             panel.page = math.min(math.max(1, panel.page), panel.page_count)
             local start = (panel.page - 1) * panel.page_size + 1
@@ -326,6 +339,8 @@ function M.create(entries, on_select, on_cycle, opts)
         end
         if #lines == 0 then
             table.insert(lines, panel.empty_label)
+        elseif panel.stream and panel.has_more then
+            table.insert(lines, "-- More --")
         end
         vim.bo[buf].modifiable = true
         vim.bo[buf].readonly = false
@@ -341,6 +356,12 @@ function M.create(entries, on_select, on_cycle, opts)
                 hl_group = "Comment",
             })
         end
+        if panel.stream and panel.has_more and #lines > 0 then
+            api.nvim_buf_set_extmark(buf, HEADER_NS, #lines - 1, 0, {
+                end_col = #lines[#lines],
+                hl_group = "Comment",
+            })
+        end
         for index, item in ipairs(panel.view_items) do
             local row = row_for_item(index) - 1
             if item.highlights then
@@ -351,7 +372,56 @@ function M.create(entries, on_select, on_cycle, opts)
         end
     end
 
-    local function refresh(new_entries)
+    local function make_item(entry)
+        return {
+            kind = "file",
+            file = entry.file,
+            entry = entry,
+            rel = entry.rel
+                or vim.fs.relpath(panel.cwd, entry.file)
+                or entry.file,
+            label = entry.label or entry.status .. "  " .. vim.fn.fnamemodify(
+                entry.file,
+                ":~:."
+            ),
+            graph = entry.graph,
+            graph_style = entry.graph_style,
+            highlights = entry.highlights,
+        }
+    end
+
+    local function load_more()
+        if not panel.stream or panel.loading or not panel.has_more then
+            return
+        end
+        if not panel.fetch_more then
+            return
+        end
+        panel.loading = true
+        local row = api.nvim_win_get_cursor(win)[1]
+        local entries, more =
+            panel.fetch_more(panel.offset + #panel.all_items, panel.chunk_size)
+        for _, entry in ipairs(entries or {}) do
+            table.insert(panel.all_items, make_item(entry))
+        end
+        panel.has_more = more and true or false
+        local trimmed = 0
+        while panel.window_size > 0 and #panel.all_items > panel.window_size do
+            table.remove(panel.all_items, 1)
+            panel.offset = panel.offset + 1
+            trimmed = trimmed + 1
+        end
+        render_page()
+        if api.nvim_win_is_valid(win) then
+            api.nvim_win_set_cursor(
+                win,
+                { math.max(panel.header_count + 1, row - trimmed), 0 }
+            )
+        end
+        panel.loading = false
+    end
+
+    local function refresh(new_entries, has_more)
         local reuse_tree = panel.style == "tree"
             and panel.tree
             and new_entries == panel.entries
@@ -371,22 +441,12 @@ function M.create(entries, on_select, on_cycle, opts)
             )
         else
             for _, entry in ipairs(panel.entries) do
-                table.insert(panel.all_items, {
-                    kind = "file",
-                    file = entry.file,
-                    entry = entry,
-                    rel = entry.rel
-                        or vim.fs.relpath(panel.cwd, entry.file)
-                        or entry.file,
-                    label = entry.label
-                        or entry.status
-                            .. "  "
-                            .. vim.fn.fnamemodify(entry.file, ":~:."),
-                    graph = entry.graph,
-                    graph_style = entry.graph_style,
-                    highlights = entry.highlights,
-                })
+                table.insert(panel.all_items, make_item(entry))
             end
+        end
+        if panel.stream then
+            panel.offset = 1
+            panel.has_more = has_more and true or false
         end
         render_page()
     end
@@ -415,6 +475,9 @@ function M.create(entries, on_select, on_cycle, opts)
             return 1
         end
         local row = api.nvim_win_get_cursor(win)[1]
+        if panel.stream then
+            return panel.offset + item_row(row) - 1
+        end
         if panel.page_size <= 0 then
             return row
         end
@@ -427,7 +490,26 @@ function M.create(entries, on_select, on_cycle, opts)
             return
         end
         index = ((index - 1) % total) + 1
-        local item = panel.all_items[index]
+        if panel.stream then
+            while
+                index > panel.offset + #panel.all_items - 1 and panel.has_more
+            do
+                load_more()
+            end
+            index = math.max(
+                panel.offset,
+                math.min(index, panel.offset + #panel.all_items - 1)
+            )
+        end
+        local local_index = index - panel.offset + 1
+        local item = panel.all_items[local_index]
+        if panel.stream then
+            if api.nvim_win_is_valid(win) then
+                api.nvim_win_set_cursor(win, { row_for_item(local_index), 0 })
+            end
+            select_item(item)
+            return
+        end
         local target_page, row
         if panel.page_size <= 0 then
             target_page, row = 1, index
@@ -445,11 +527,17 @@ function M.create(entries, on_select, on_cycle, opts)
     end
 
     local function step_file(step)
-        local total = #panel.all_items
-        if total == 0 then
+        if #panel.all_items == 0 then
             return
         end
         local index = global_index()
+        if panel.stream and step > 0 then
+            local last = panel.offset + #panel.all_items - 1
+            if index >= last then
+                load_more()
+            end
+        end
+        local total = #panel.all_items
         for offset = 1, total do
             local candidate = ((index + step * offset - 1) % total) + 1
             if panel.all_items[candidate].kind == "file" then
@@ -459,7 +547,7 @@ function M.create(entries, on_select, on_cycle, opts)
         end
     end
 
-    refresh(entries)
+    refresh(entries, panel.has_more)
 
     panel.autocmd = api.nvim_create_autocmd(
         { "CursorMoved", "BufLeave", "WinLeave" },
@@ -475,6 +563,13 @@ function M.create(entries, on_select, on_cycle, opts)
                 end
                 local row = api.nvim_win_get_cursor(win)[1]
                 select_item(panel.view_items[item_row(row)])
+                if panel.stream and panel.has_more then
+                    local last =
+                        api.nvim_buf_get_lines(buf, row - 1, row, false)
+                    if last[1] == "-- More --" then
+                        load_more()
+                    end
+                end
             end,
         }
     )
@@ -562,8 +657,8 @@ function M.create(entries, on_select, on_cycle, opts)
         desc = "Previous diff",
     })
 
-    function panel.refresh(new_entries)
-        refresh(new_entries)
+    function panel.refresh(new_entries, has_more)
+        refresh(new_entries, has_more)
     end
 
     function panel.set_context(new_entries, cwd)

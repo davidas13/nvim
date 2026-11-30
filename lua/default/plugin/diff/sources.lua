@@ -315,7 +315,7 @@ local function normalize_parent(parent)
     return parent:match ".-:([%w]+)$" or parent
 end
 
-local function raw_git(root, rel)
+local function raw_git(root, rel, offset, limit)
     local args = {
         "git",
         "log",
@@ -324,6 +324,10 @@ local function raw_git(root, rel)
         "--color=never",
         "--date-order",
     }
+    if limit then
+        table.insert(args, "--skip=" .. tostring((offset or 1) - 1))
+        table.insert(args, "--max-count=" .. tostring(limit))
+    end
     append_path(args, rel)
     local commits = {}
     for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
@@ -423,11 +427,88 @@ local function raw_jj(root, rel)
     return commits
 end
 
-local function graph_entries(root, vcs, rel, file, style)
-    local readers = { git = raw_git, hg = raw_hg, jj = raw_jj }
-    local reader = readers[vcs] or raw_git
-    local rows = graph_module.render(reader(root, rel), style)
-    return entries_from_graph(rows, file, rel, style)
+local function child_index(root, vcs, rel)
+    local map = {}
+    if vcs == "git" then
+        local args = { "git", "log", "--format=%h|%p" }
+        append_path(args, rel)
+        for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
+            local hash, parents = line:match "^(%x+)|(.*)$"
+            if hash then
+                for parent in parents:gmatch "%x+" do
+                    map[parent] = map[parent] or {}
+                    table.insert(map[parent], hash)
+                end
+            end
+        end
+        return map
+    end
+    local reader = ({ hg = raw_hg, jj = raw_jj })[vcs] or raw_git
+    for _, commit in ipairs(reader(root, rel)) do
+        for _, parent in ipairs(commit.parents or {}) do
+            map[parent] = map[parent] or {}
+            table.insert(map[parent], commit.hash)
+        end
+    end
+    return map
+end
+
+local function graph_entries(root, vcs, rel, file, style, indent, offset, limit)
+    if not limit then
+        local reader = ({ git = raw_git, hg = raw_hg, jj = raw_jj })[vcs]
+            or raw_git
+        return entries_from_graph(
+            graph_module.render(reader(root, rel), style),
+            file,
+            rel,
+            style
+        )
+    end
+
+    local first = offset or 1
+    local start = first > 1 and first - 1 or 1
+    local count = limit + (first > 1 and 2 or 1)
+    local commits
+    if vcs == "git" then
+        commits = raw_git(root, rel, start, count)
+    else
+        local all = ({ hg = raw_hg, jj = raw_jj })[vcs] or raw_git
+        local source = all(root, rel)
+        commits = {}
+        for index = start, math.min(start + count - 1, #source) do
+            table.insert(commits, source[index])
+        end
+    end
+
+    local rows =
+        graph_module.render(commits, style, child_index(root, vcs, rel))
+    local from = first > 1 and 3 or 1
+    local to = from + limit * 2 - 1
+    local selected = {}
+    for index = from, math.min(to, #rows) do
+        table.insert(selected, rows[index])
+    end
+    return entries_from_graph(selected, file, rel, style)
+end
+
+function M.repo_log_graph_chunk(vcs, style, indent, offset, limit)
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root then
+        return {}, false
+    end
+    local entries = graph_entries(
+        root,
+        vcs,
+        nil,
+        nil,
+        style,
+        nil,
+        offset or 1,
+        limit or 100
+    )
+    local has_more = #entries >= (limit or 100) * 2
+    return entries, has_more
 end
 
 function M.commit_body(rev, vcs)
