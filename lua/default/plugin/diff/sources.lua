@@ -238,43 +238,6 @@ function M.history(file, vcs)
     return entries
 end
 
-local function log_entry(
-    file,
-    rel,
-    prefix,
-    rev,
-    full,
-    date,
-    author,
-    desc,
-    style
-)
-    local lines = {
-        "commit  " .. full,
-        "rev     " .. rev,
-        "author  " .. author,
-    }
-    if date ~= "" then
-        table.insert(lines, "date    " .. date)
-    end
-    if desc ~= "" then
-        table.insert(lines, "")
-        table.insert(lines, desc)
-    end
-    return {
-        file = file,
-        rel = rel,
-        rev = rev,
-        full = full,
-        status = rev,
-        label = prefix .. rev .. "  " .. desc,
-        graph = prefix,
-        graph_style = style,
-        desc = desc,
-        tooltip = lines,
-    }
-end
-
 local function append_path(args, rel)
     if rel and rel ~= "" then
         table.insert(args, "--")
@@ -283,37 +246,58 @@ local function append_path(args, rel)
 end
 
 local function parse_git_line(line)
-    return line:match "(%x+)|([^|]*)|(%x+)|([^|]*)|([^|]*)|(.+)$"
+    return line:match "(%x+)|([^|]*)|(%x+)|([^|]*)|([^|]*)|([^|]*)|(.+)$"
+end
+
+local function parse_decor(decor)
+    local branches, tags = {}, {}
+    decor = (decor or ""):gsub("[()]", "")
+    for part in vim.gsplit(decor, ", ", { plain = true }) do
+        part = vim.trim(part)
+        if part ~= "" then
+            if part:match "^tag:" then
+                table.insert(tags, part)
+            else
+                table.insert(branches, part)
+            end
+        end
+    end
+    return branches, tags
+end
+
+local function tooltip_lines(row)
+    local lines = {
+        "commit  " .. (row.full or ""),
+        "rev     " .. (row.rev or ""),
+        "author  " .. (row.author or ""),
+    }
+    if row.date and row.date ~= "" then
+        table.insert(lines, "date    " .. row.date)
+    end
+    if row.desc and row.desc ~= "" then
+        table.insert(lines, "")
+        table.insert(lines, row.desc)
+    end
+    return lines
 end
 
 local function entries_from_graph(rows, file, rel, style)
     local entries = {}
     for _, row in ipairs(rows) do
-        if row.commit then
-            table.insert(
-                entries,
-                log_entry(
-                    file or "",
-                    rel or "",
-                    row.graph,
-                    row.commit.hash,
-                    row.commit.full,
-                    row.commit.date or "",
-                    row.commit.author or "",
-                    row.commit.msg or "",
-                    style
-                )
-            )
-        else
-            table.insert(entries, {
-                file = "",
-                rel = "",
-                label = row.graph,
-                graph = row.graph,
-                graph_style = style,
-                kind = "graph",
-            })
-        end
+        table.insert(entries, {
+            file = file or "",
+            rel = rel or "",
+            rev = row.rev,
+            full = row.full,
+            status = row.rev,
+            label = row.label,
+            graph = row.graph,
+            graph_style = style,
+            highlights = row.highlights,
+            desc = row.desc,
+            tooltip = tooltip_lines(row),
+            kind = "commit",
+        })
     end
     return entries
 end
@@ -329,16 +313,18 @@ local function raw_git(root, rel)
     local args = {
         "git",
         "log",
-        "--format=%h|%p|%H|%ad|%an|%s",
-        "--date=short",
+        "--format=%h|%p|%H|%ad|%an|%d|%s",
+        "--date=format:%H:%M:%S %d-%m-%Y",
         "--color=never",
         "--date-order",
     }
     append_path(args, rel)
     local commits = {}
     for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
-        local hash, parents, full, date, author, msg = parse_git_line(line)
+        local hash, parents, full, date, author, decor, msg =
+            parse_git_line(line)
         if hash then
+            local branches, tags = parse_decor(decor)
             table.insert(commits, {
                 hash = hash,
                 parents = vim.split(parents or "", " ", { plain = true }),
@@ -346,6 +332,8 @@ local function raw_git(root, rel)
                 date = date,
                 author = author,
                 msg = msg,
+                branch_names = branches,
+                tags = tags,
             })
         end
     end
@@ -367,13 +355,13 @@ local function raw_hg(root, rel)
         "--color",
         "never",
         "-T",
-        "{node|short}|{p1}|{p2}|{node}|{date|shortdate}|{author}|{desc|firstline}\n",
+        "{node|short}|{p1}|{p2}|{node}|{date|shortdate}|{author}|{branch}|{desc|firstline}\n",
     }
     append_path(args, rel)
     local commits = {}
     for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
-        local hash, p1, p2, full, date, author, msg =
-            line:match "([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.+)$"
+        local hash, p1, p2, full, date, author, branch, msg =
+            line:match "([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.+)$"
         if hash and hash ~= "" then
             local parents = {}
             for _, parent in ipairs {
@@ -391,6 +379,8 @@ local function raw_hg(root, rel)
                 date = date,
                 author = author,
                 msg = msg,
+                branch_names = branch and branch ~= "" and { branch } or {},
+                tags = {},
             })
         end
     end
@@ -413,6 +403,8 @@ local function raw_jj(root, rel)
                 date = "",
                 author = author,
                 msg = msg,
+                branch_names = {},
+                tags = {},
             })
         end
     end
@@ -428,7 +420,7 @@ end
 local function graph_entries(root, vcs, rel, file, style)
     local readers = { git = raw_git, hg = raw_hg, jj = raw_jj }
     local reader = readers[vcs] or raw_git
-    local rows = graph_module.build(reader(root, rel), style)
+    local rows = graph_module.render(reader(root, rel), style)
     return entries_from_graph(rows, file, rel, style)
 end
 

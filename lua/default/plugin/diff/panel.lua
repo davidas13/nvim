@@ -3,6 +3,8 @@ local glyphs = require "default.plugin.diff.glyphs"
 
 local M = {}
 
+glyphs.set_highlights()
+
 local HEADER_NS = api.nvim_create_namespace "diff_sticky"
 local LOG_NS = api.nvim_create_namespace "diff_log"
 
@@ -28,6 +30,21 @@ local function char_width(byte)
         return 3
     end
     return 4
+end
+
+local function apply_spans(buf, row, spans)
+    for _, span in ipairs(spans or {}) do
+        if span.hl then
+            api.nvim_buf_add_highlight(
+                buf,
+                LOG_NS,
+                span.hl,
+                row,
+                span.start,
+                span.stop
+            )
+        end
+    end
 end
 
 local function highlight_graph(buf, row, graph, style)
@@ -324,13 +341,11 @@ function M.create(entries, on_select, on_cycle, opts)
             })
         end
         for index, item in ipairs(panel.view_items) do
-            if item.graph and item.graph ~= "" then
-                highlight_graph(
-                    buf,
-                    row_for_item(index) - 1,
-                    item.graph,
-                    item.graph_style
-                )
+            local row = row_for_item(index) - 1
+            if item.highlights then
+                apply_spans(buf, row, item.highlights)
+            elseif item.graph and item.graph ~= "" then
+                highlight_graph(buf, row, item.graph, item.graph_style)
             end
         end
     end
@@ -368,6 +383,7 @@ function M.create(entries, on_select, on_cycle, opts)
                             .. vim.fn.fnamemodify(entry.file, ":~:."),
                     graph = entry.graph,
                     graph_style = entry.graph_style,
+                    highlights = entry.highlights,
                 })
             end
         end

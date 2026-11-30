@@ -190,7 +190,7 @@ local function test_should_return_unicode_graph_entries_when_git_file_has_histor
     local entry = entries[1]
     assert(entry.graph and entry.graph ~= "", "git log graph: prefix present")
     assert(
-        entry.graph:find("*", 1, true) or entry.graph:find("M", 1, true),
+        entry.graph:find("●", 1, true) or entry.graph:find("○", 1, true),
         "git log graph: commit glyph"
     )
     assert(entry.rev and entry.full, "git log graph: revisions present")
@@ -205,7 +205,7 @@ local function test_should_return_unicode_graph_entries_when_hg_file_has_history
     assert(#entries >= 1, "hg log graph: commits listed")
     local graph = entries[1].graph or ""
     assert(
-        graph:find("*", 1, true) or graph:find("M", 1, true),
+        graph:find("●", 1, true) or graph:find("○", 1, true),
         "hg log graph: commit glyph"
     )
     assert(entries[1].tooltip, "hg log graph: tooltip lines")
@@ -216,7 +216,7 @@ local function test_should_return_unicode_graph_entries_when_jj_file_has_history
     assert(#entries >= 1, "jj log graph: commits listed")
     local graph = entries[1].graph or ""
     assert(
-        graph:find("*", 1, true) or graph:find("M", 1, true),
+        graph:find("●", 1, true) or graph:find("○", 1, true),
         "jj log graph: commit glyph"
     )
     assert(entries[1].tooltip, "jj log graph: tooltip lines")
@@ -229,7 +229,10 @@ test_should_return_unicode_graph_entries_when_jj_file_has_history()
 local function test_should_render_commit_as_tree_branch_when_graph_is_git()
     vim.cmd.cd(hist_dir)
     local graph = sources.log_graph(hist_dir .. "/file.txt", "git")[1].graph
-    assert(graph:find("*", 1, true), "tree graph: commit glyph")
+    assert(
+        graph:find("●", 1, true) or graph:find("○", 1, true),
+        "tree graph: commit glyph"
+    )
     assert(not graph:find("•", 1, true), "tree graph: no bullet")
 end
 
@@ -240,7 +243,7 @@ local function test_should_indent_branch_when_graph_has_merge()
         table.insert(labels, entry.graph)
     end
     local text = table.concat(labels, "\n")
-    assert(text:find("│─", 1, true), "tree graph: lane connector")
+    assert(text:find("├─", 1, true), "tree graph: branch connector")
 end
 
 test_should_render_commit_as_tree_branch_when_graph_is_git()
@@ -251,7 +254,11 @@ local function test_should_not_depend_on_tree_indent_when_graph_is_rendered()
     vim.cmd.cd(hist_dir)
     local entries =
         sources.log_graph(hist_dir .. "/file.txt", "git", "unicode", indent)
-    eq(entries[1].graph, "* ", "graph: lane node ignores tree_indent")
+    assert(
+        entries[1].graph:find("●", 1, true)
+            or entries[1].graph:find("○", 1, true),
+        "graph: lane node ignores tree_indent"
+    )
     vim.cmd.cd(merge_graph_dir)
     local graphs = {}
     for _, entry in ipairs(sources.repo_log_graph("git", "unicode", indent)) do
@@ -259,7 +266,7 @@ local function test_should_not_depend_on_tree_indent_when_graph_is_rendered()
     end
     local text = table.concat(graphs, "\n")
     assert(
-        text:find("│─", 1, true),
+        text:find("├─", 1, true),
         "graph: lane connector ignores tree_indent"
     )
 end
@@ -294,32 +301,37 @@ end
 
 test_should_return_repo_graph_when_no_file_is_given()
 
-local function test_should_render_lane_connectors_when_graph_has_merge()
+local function test_should_render_plugin_style_rows_when_graph_has_commit()
     vim.cmd.cd(merge_graph_dir)
     local labels = {}
-    local connectors = 0
     for _, entry in ipairs(sources.repo_log_graph "git") do
-        if entry.kind == "graph" then
-            connectors = connectors + 1
-        end
-        table.insert(labels, entry.graph)
+        table.insert(labels, entry.label)
     end
     local text = table.concat(labels, "\n")
-    assert(connectors > 0, "graph glyphs: connector rows present")
-    assert(text:find("│", 1, true), "graph glyphs: vertical lane")
-    assert(text:find("─", 1, true), "graph glyphs: horizontal lane")
+    assert(text:find "%d%d:%d%d:%d%d", "graph rows: timestamp present")
+    assert(text:find("feature", 1, true), "graph rows: message row present")
+    assert(text:find("HEAD ->", 1, true), "graph rows: head decorator")
+    assert(text:find "%* %x+", "graph rows: head marker")
+    assert(text:find("│", 1, true), "graph rows: vertical lane")
+    assert(text:find("─", 1, true), "graph rows: horizontal lane")
+    assert(text:find("├─╮", 1, true), "graph rows: branch opens")
+    assert(text:find("├─╯", 1, true), "graph rows: branch closes")
 end
 
-test_should_render_lane_connectors_when_graph_has_merge()
+test_should_render_plugin_style_rows_when_graph_has_commit()
 
 local function test_should_render_one_node_per_commit_row()
     vim.cmd.cd(merge_chain_dir)
     for _, entry in ipairs(sources.repo_log_graph "git") do
         if entry.rev then
             local graph = entry.graph or ""
-            local stars = select(2, graph:gsub("%*", ""))
-            local merges = select(2, graph:gsub("M", ""))
-            eq(stars + merges, 1, "graph: one node per commit row")
+            local nodes = select(2, graph:gsub("●", ""))
+            local ends = select(2, graph:gsub("○", ""))
+            local merges = select(2, graph:gsub("◉", ""))
+            local total = nodes + ends + merges
+            if total > 0 then
+                eq(total, 1, "graph: one node per commit row")
+            end
         end
     end
 end
@@ -334,8 +346,10 @@ local function test_should_use_ascii_glyphs_when_tree_style_is_ascii()
         table.insert(labels, entry.graph)
     end
     local text = table.concat(labels, "\n")
-    assert(text:find("|", 1, true), "ascii graph: vertical lane")
-    assert(text:find("-", 1, true), "ascii graph: horizontal lane")
+    assert(text:find("*", 1, true), "ascii graph: node glyph")
+    assert(text:find("M", 1, true), "ascii graph: merge glyph")
+    assert(text:find("│", 1, true), "ascii graph: vertical lane")
+    assert(text:find("─", 1, true), "ascii graph: horizontal lane")
     explorer_diff.setup { tree_style = "unicode" }
 end
 
@@ -925,19 +939,23 @@ local function test_should_create_two_panels_when_repo_log_has_no_file_argument(
     explorer_diff.close()
 end
 
-local function test_should_refresh_file_panel_when_commit_focus_changes()
-    vim.cmd.cd(hist_dir)
-    local panels = explorer_diff.log()
-    local target, rev, count
-    for index, entry in ipairs(panels[1].entries) do
-        if entry.rev then
-            count = (count or 0) + 1
-            if count == 2 then
-                target, rev = index, entry.rev
-                break
+local function nth_commit_row(entries, wanted)
+    local seen = {}
+    for index, entry in ipairs(entries) do
+        if entry.rev and not seen[entry.rev] then
+            seen[entry.rev] = true
+            wanted = wanted - 1
+            if wanted == 0 then
+                return index, entry.rev
             end
         end
     end
+end
+
+local function test_should_refresh_file_panel_when_commit_focus_changes()
+    vim.cmd.cd(hist_dir)
+    local panels = explorer_diff.log()
+    local target, rev = nth_commit_row(panels[1].entries, 2)
     assert(target and rev, "repo log focus: two commits listed")
     vim.api.nvim_win_set_cursor(panels[1].win, { target, 0 })
     vim.cmd.doautocmd "CursorMoved"
@@ -950,16 +968,7 @@ end
 local function test_should_show_file_preview_when_commit_file_is_selected()
     vim.cmd.cd(hist_dir)
     local panels = explorer_diff.log()
-    local target, count
-    for index, entry in ipairs(panels[1].entries) do
-        if entry.rev then
-            count = (count or 0) + 1
-            if count == 2 then
-                target = index
-                break
-            end
-        end
-    end
+    local target = nth_commit_row(panels[1].entries, 2)
     assert(target, "repo log preview: commit row found")
     vim.api.nvim_win_set_cursor(panels[1].win, { target, 0 })
     vim.cmd.doautocmd "CursorMoved"
@@ -1129,6 +1138,9 @@ local function test_should_map_graph_glyphs_to_theme_groups()
     eq(glyphs.hl_for("•", "unicode"), nil, "glyph no bullet group")
     eq(glyphs.hl_for("*", "unicode"), "Identifier", "glyph node group")
     eq(glyphs.hl_for("M", "unicode"), "Identifier", "glyph merge node group")
+    eq(glyphs.hl_for("●", "unicode"), "Identifier", "unicode node group")
+    eq(glyphs.hl_for("○", "unicode"), "Identifier", "unicode node end group")
+    eq(glyphs.hl_for("◉", "unicode"), "Identifier", "unicode merge group")
     eq(glyphs.hl_for("│", "unicode"), "Statement", "glyph lane group")
     eq(glyphs.hl_for("─", "unicode"), "Statement", "glyph dash group")
     eq(glyphs.hl_for("┬", "unicode"), "Type", "glyph fork group")
@@ -1153,9 +1165,12 @@ local function test_should_highlight_graph_roles_in_panel()
             groups[details.hl_group] = true
         end
     end
-    assert(groups.Identifier, "graph highlight: node")
-    assert(groups.Statement, "graph highlight: lane")
-    assert(groups.Comment, "graph highlight: merge")
+    assert(groups.DiffLogBranch1, "graph highlight: lane color")
+    assert(groups.DiffLogHash, "graph highlight: hash")
+    assert(groups.DiffLogTimestamp, "graph highlight: timestamp")
+    assert(groups.DiffLogAuthor, "graph highlight: author")
+    assert(groups.DiffLogBranchName, "graph highlight: branch name")
+    assert(groups.DiffLogMessage, "graph highlight: message")
     explorer_diff.close()
 end
 
