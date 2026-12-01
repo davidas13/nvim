@@ -462,11 +462,6 @@ function M.create(entries, on_select, on_cycle, opts)
         return math.max(10, api.nvim_win_get_height(win))
     end
 
-    local function window_metrics()
-        local height = win_height()
-        return math.max(1, height), math.max(1, height), math.max(1, height)
-    end
-
     local function replace_stream_lines(start, finish, labels)
         vim.bo[buf].modifiable = true
         vim.bo[buf].readonly = false
@@ -739,91 +734,26 @@ function M.create(entries, on_select, on_cycle, opts)
     end
 
     local function go_top()
-        if not panel.stream or panel.loading then
+        if not panel.stream or not panel.smooth or panel.loading then
             return
         end
-        if panel.smooth then
-            render_rows(1)
-            return
-        end
-        if panel.offset == 1 then
-            if api.nvim_win_is_valid(win) then
-                api.nvim_win_set_cursor(win, { row_for_item(1), 0 })
-            end
-            return
-        end
-        if not panel.fetch_more then
-            return
-        end
-        local wanted = panel.chunk_size
-        if panel.total_rows > 0 then
-            wanted = math.min(wanted, panel.total_rows)
-        end
-        panel.loading = true
-        local entries, more = panel.fetch_more(1, wanted)
-        panel.all_items = {}
-        for _, entry in ipairs(entries or {}) do
-            table.insert(panel.all_items, make_item(entry))
-        end
-        panel.offset = 1
-        panel.has_more = more and true or false
-        render_page()
+        render_rows(1)
         if api.nvim_win_is_valid(win) then
             api.nvim_win_set_cursor(win, { row_for_item(1), 0 })
         end
-        panel.loading = false
     end
 
     local function go_bottom()
-        if not panel.stream or panel.loading then
+        if not panel.stream or not panel.smooth or panel.loading then
             return
         end
-        if panel.smooth then
-            if panel.total_rows > 0 then
-                render_rows(panel.total_rows)
-                if api.nvim_win_is_valid(win) then
-                    api.nvim_win_set_cursor(
-                        win,
-                        { row_for_item(#panel.all_items), 0 }
-                    )
-                end
-            end
+        if panel.total_rows <= 0 then
             return
         end
-        if not panel.fetch_more then
-            return
-        end
-        local _, _, batch = window_metrics()
-        if panel.batch_rows > 0 then
-            batch = panel.batch_rows
-        end
-        local total = panel.total_rows
-        if total <= 0 then
-            while panel.has_more and append_stream(batch) do
-            end
-            if api.nvim_win_is_valid(win) then
-                api.nvim_win_set_cursor(
-                    win,
-                    { row_for_item(#panel.all_items), 0 }
-                )
-            end
-            return
-        end
-        local wanted = math.min(batch, total)
-        local first_row = total - wanted + 1
-        panel.loading = true
-        local entries = panel.fetch_more(first_row, wanted)
-        panel.all_items = {}
-        for _, entry in ipairs(entries or {}) do
-            table.insert(panel.all_items, make_item(entry))
-        end
-        panel.offset = first_row
-        panel.has_more = first_row + #panel.all_items - 1 < total
-        render_page()
+        render_rows(panel.total_rows)
         if api.nvim_win_is_valid(win) then
             api.nvim_win_set_cursor(win, { row_for_item(#panel.all_items), 0 })
         end
-        panel.loading = false
     end
 
     local function refresh(new_entries, has_more)
@@ -1117,15 +1047,17 @@ function M.create(entries, on_select, on_cycle, opts)
         desc = "Previous diff",
     })
 
-    api.nvim_buf_set_keymap(buf, "n", "gg", "", {
-        callback = go_top,
-        desc = "Return to the newest commit",
-    })
+    if panel.stream then
+        api.nvim_buf_set_keymap(buf, "n", "gg", "", {
+            callback = go_top,
+            desc = "Return to the newest commit",
+        })
 
-    api.nvim_buf_set_keymap(buf, "n", "G", "", {
-        callback = go_bottom,
-        desc = "Jump to the oldest loaded commit",
-    })
+        api.nvim_buf_set_keymap(buf, "n", "G", "", {
+            callback = go_bottom,
+            desc = "Jump to the oldest commit",
+        })
+    end
 
     panel.ensure_visible = ensure_visible
     panel.go_bottom = go_bottom

@@ -18,19 +18,21 @@ describe("diff log stream keys", function()
         handle:close()
     end
 
-    local function press(keys)
+    local function press_in(panel, keys)
         local k = vim.api.nvim_replace_termcodes(keys, true, false, true)
-        vim.api.nvim_win_call(panels[1].win, function()
+        vim.api.nvim_win_call(panel.win, function()
             vim.cmd("normal " .. k)
-            vim.api.nvim_exec_autocmds(
-                "CursorMoved",
-                { buffer = panels[1].buf }
-            )
-            vim.api.nvim_exec_autocmds(
-                "WinScrolled",
-                { buffer = panels[1].buf }
-            )
+            vim.api.nvim_exec_autocmds("CursorMoved", { buffer = panel.buf })
+            vim.api.nvim_exec_autocmds("WinScrolled", { buffer = panel.buf })
         end)
+    end
+
+    local function press(keys)
+        press_in(panels[1], keys)
+    end
+
+    local function buffer_lines(panel)
+        return vim.api.nvim_buf_get_lines(panel.buf, 0, -1, false)
     end
 
     local function assert_order(label)
@@ -131,6 +133,56 @@ describe("diff log stream keys", function()
         panels[1].go_top()
         assert.are.equal(1, panels[1].offset, "expected gg at the top")
         assert_order "gg"
+    end)
+
+    it("should jump with gg and G from any row", function()
+        local panel = panels[1]
+        local middle = math.floor(#buffer_lines(panel) / 2)
+        vim.api.nvim_win_set_cursor(panel.win, { middle, 0 })
+        press "gg"
+        assert.are.equal(
+            1,
+            vim.api.nvim_win_get_cursor(panel.win)[1],
+            "expected gg to use the first row from the middle"
+        )
+        vim.api.nvim_win_set_cursor(panel.win, { middle, 0 })
+        press "G"
+        local lines = buffer_lines(panel)
+        assert.are.equal(
+            #lines,
+            vim.api.nvim_win_get_cursor(panel.win)[1],
+            "expected G to use the last row from the middle"
+        )
+        assert_order "gg and G from middle"
+    end)
+
+    it("should jump with gg and G from the file panel", function()
+        local graph = panels[1]
+        local files = panels[2]
+        graph.go_bottom()
+        assert.is_true(graph.offset > 1, "expected the graph to be at bottom")
+
+        press_in(files, "gg")
+        assert.are.equal(1, graph.offset, "expected gg from the file panel")
+        assert.are.equal(
+            1,
+            vim.api.nvim_win_get_cursor(graph.win)[1],
+            "expected gg from the file panel to focus the first row"
+        )
+
+        press_in(files, "G")
+        local lines = buffer_lines(graph)
+        assert.are.equal(
+            #lines,
+            vim.api.nvim_win_get_cursor(graph.win)[1],
+            "expected G from the file panel to focus the last row"
+        )
+        assert.are.equal(
+            full[#full].label,
+            lines[#lines],
+            "expected G from the file panel to reach the last commit"
+        )
+        assert_order "gg and G from file panel"
     end)
 
     it("should step rows with n and p", function()

@@ -901,6 +901,22 @@ function M.repo_log()
             show_file { file = file }
         end, nil, panel_opts(splits[2], "Commit summary"))
         session.panels[2] = files
+        if stream then
+            for _, target in ipairs(session.panels) do
+                api.nvim_buf_set_keymap(target.buf, "n", "gg", "", {
+                    callback = function()
+                        graph.go_top()
+                    end,
+                    desc = "Return to the newest commit",
+                })
+                api.nvim_buf_set_keymap(target.buf, "n", "G", "", {
+                    callback = function()
+                        graph.go_bottom()
+                    end,
+                    desc = "Jump to the oldest commit",
+                })
+            end
+        end
         session.panels[1].session = session
         session.panels[2].session = session
         if #files.entries > 0 then
