@@ -69,7 +69,7 @@ local config = {
     tree_style = "unicode", -- or ascii
     tree_indent = { branch = 1, vertical = 2 },
     page_size = 100,
-    log_paging = "page",
+    log_paging = "stream",
     log_chunk = 200,
     log_max_count = 5000,
     log_order = "date",
