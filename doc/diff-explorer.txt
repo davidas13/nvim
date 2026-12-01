@@ -194,7 +194,9 @@ and child index is read once per log session and reused by every block.
 and `:DiffNextPage` slide one step down. `P` and `[p` slide one step up, and
 `:DiffPrevPage` does the same. `gg` and `G` jump to the first and last commits.
 `:DiffGotoPage` still slides one step because page numbers do not apply to a
-stream. Both modes render the same graph rows as the full history.
+stream. The file panel and diff preview are refreshed after the cursor settles,
+so rapid scrolling does not read every commit. Both modes render the same graph
+rows as the full history.
 
 In tree mode, pages that start inside a folder pin that folder chain as real
 lines above the entries in the panel buffer. The header follows the first entry,

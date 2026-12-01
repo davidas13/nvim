@@ -959,6 +959,7 @@ local function test_should_refresh_file_panel_when_commit_focus_changes()
     assert(target and rev, "repo log focus: two commits listed")
     vim.api.nvim_win_set_cursor(panels[1].win, { target, 0 })
     vim.cmd.doautocmd "CursorMoved"
+    vim.wait(200)
     for _, entry in ipairs(panels[2].entries) do
         eq(entry.rev, rev, "repo log focus: file panel follows commit")
     end
@@ -972,6 +973,7 @@ local function test_should_show_file_preview_when_commit_file_is_selected()
     assert(target, "repo log preview: commit row found")
     vim.api.nvim_win_set_cursor(panels[1].win, { target, 0 })
     vim.cmd.doautocmd "CursorMoved"
+    vim.wait(200)
     panels[2].select_index(1)
     local tab = vim.api.nvim_get_current_tabpage()
     local wins = {}
@@ -1076,6 +1078,7 @@ local function test_should_keep_focused_row_when_commit_changes()
     assert(target and rev, "repo log commit change: second commit found")
     vim.api.nvim_win_set_cursor(panels[1].win, { target, 0 })
     vim.cmd.doautocmd "CursorMoved"
+    vim.wait(200)
     eq(
         vim.api.nvim_win_get_cursor(panels[2].win)[1],
         2,

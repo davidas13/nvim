@@ -546,7 +546,7 @@ function M.create(entries, on_select, on_cycle, opts)
         return true
     end
 
-    local function ensure_cache(start_row, count)
+    local function ensure_cache(start_row, count, force)
         if not panel.fetch_more then
             return false
         end
@@ -572,7 +572,7 @@ function M.create(entries, on_select, on_cycle, opts)
             cache_start = start_row
         end
 
-        if panel.cache_first_row > 0 and panel.prefetch then
+        if not force and panel.cache_first_row > 0 and panel.prefetch then
             if start_prefetch(cache_start, span) then
                 return false
             end
@@ -594,7 +594,7 @@ function M.create(entries, on_select, on_cycle, opts)
         return panel.offset + api.nvim_win_get_cursor(win)[1] - 1
     end
 
-    render_rows = function(start_row)
+    render_rows = function(start_row, force)
         if not panel.stream or not panel.smooth or not panel.fetch_more then
             return false
         end
@@ -611,7 +611,7 @@ function M.create(entries, on_select, on_cycle, opts)
                 start_row = math.max(1, panel.total_rows - keep + 1)
             end
         end
-        if not ensure_cache(start_row, keep) then
+        if not ensure_cache(start_row, keep, force) then
             return false
         end
         local wanted_global = cursor_global_row()
@@ -737,7 +737,7 @@ function M.create(entries, on_select, on_cycle, opts)
         if not panel.stream or not panel.smooth or panel.loading then
             return
         end
-        render_rows(1)
+        render_rows(1, true)
         if api.nvim_win_is_valid(win) then
             api.nvim_win_set_cursor(win, { row_for_item(1), 0 })
         end
@@ -750,7 +750,7 @@ function M.create(entries, on_select, on_cycle, opts)
         if panel.total_rows <= 0 then
             return
         end
-        render_rows(panel.total_rows)
+        render_rows(panel.total_rows, true)
         if api.nvim_win_is_valid(win) then
             api.nvim_win_set_cursor(win, { row_for_item(#panel.all_items), 0 })
         end
@@ -951,8 +951,10 @@ function M.create(entries, on_select, on_cycle, opts)
             if not api.nvim_win_is_valid(win) then
                 return
             end
-            local row = api.nvim_win_get_cursor(win)[1]
-            select_item(panel.view_items[item_row(row)])
+            if ev.event == "CursorMoved" then
+                local row = api.nvim_win_get_cursor(win)[1]
+                select_item(panel.view_items[item_row(row)])
+            end
             if panel.stream and panel.smooth and not panel.adjusting then
                 ensure_visible()
             end

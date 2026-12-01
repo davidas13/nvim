@@ -167,6 +167,49 @@ describe("diff log stream window", function()
         assert_order(panel, full, "after async prefetch")
     end)
 
+    it(
+        "should jump to the first and last commits from a distant window",
+        function()
+            local panel = panels[1]
+            local function fake_rows(start, count)
+                local result = {}
+                for index = 1, count do
+                    result[index] = {
+                        label = "row " .. (start + index - 1),
+                        file = "file.txt",
+                        rel = "file.txt",
+                    }
+                end
+                return result, start + count - 1 < 1000
+            end
+            panel.fetch_more = fake_rows
+            panel.prefetch = nil
+            panel.total_rows = 1000
+            panel.cache_first_row = 800
+            panel.cache_entries = fake_rows(800, 200)
+
+            panel.go_top()
+            assert.are.equal(1, panel.offset, "expected forced jump to row 1")
+            assert.are.equal(
+                "row 1",
+                buffer_lines(panel)[1],
+                "expected the first row to be rendered"
+            )
+
+            panel.go_bottom()
+            local lines = buffer_lines(panel)
+            assert.is_true(
+                panel.offset > 800,
+                "expected forced jump near the end"
+            )
+            assert.are.equal(
+                "row 1000",
+                lines[#lines],
+                "expected the last row to be rendered"
+            )
+        end
+    )
+
     it("should jump to the first and last commits", function()
         local full = sources.repo_log_graph "git"
         local panel = panels[1]

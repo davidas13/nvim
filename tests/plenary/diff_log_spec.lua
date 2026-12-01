@@ -1,8 +1,11 @@
 local diff = require "default.plugin.diff"
+local sources = require "default.plugin.diff.sources"
 
 describe("diff log commit summary", function()
     local repo
     local original_cwd
+    local original_commit_files
+    local commit_files_calls
 
     local function run(args)
         local result = vim.system(args, { cwd = repo, text = true }):wait()
@@ -18,6 +21,10 @@ describe("diff log commit summary", function()
     local function focus_row(panel, row)
         vim.api.nvim_win_set_cursor(panel.win, { row, 0 })
         vim.api.nvim_exec_autocmds("CursorMoved", { buffer = panel.buf })
+    end
+
+    local function settle()
+        vim.wait(200)
     end
 
     local function buffer_text(buf)
@@ -47,17 +54,43 @@ describe("diff log commit summary", function()
         run { "git", "-C", repo, "add", "." }
         run { "git", "-C", repo, "commit", "-qm", "second commit" }
         vim.cmd.cd(repo)
+        original_commit_files = sources.commit_files
+        commit_files_calls = 0
+        sources.commit_files = function(...)
+            commit_files_calls = commit_files_calls + 1
+            return original_commit_files(...)
+        end
     end)
 
     after_each(function()
+        sources.commit_files = original_commit_files
         pcall(diff.close)
         vim.cmd.cd(original_cwd)
         vim.fn.delete(repo, "rf")
     end)
 
+    it("should defer preview work until the cursor settles", function()
+        local panels = diff.repo_log()
+        local baseline = commit_files_calls
+        for _, row in ipairs { 1, 2, 3, 1 } do
+            focus_row(panels[1], row)
+        end
+        assert.are.equal(
+            baseline,
+            commit_files_calls,
+            "expected no preview work while the cursor is moving"
+        )
+        settle()
+        assert.is_true(
+            commit_files_calls > baseline,
+            "expected preview work after the cursor settles"
+        )
+    end)
+
     it("should show commit summary when message row is focused", function()
         local panels = diff.repo_log()
         focus_row(panels[1], 2)
+        settle()
         local pane = panels[1].session.pane
         local left = buffer_text(pane.base_buf)
         local right = buffer_text(pane.work_buf)
@@ -79,6 +112,7 @@ describe("diff log commit summary", function()
         local panels = diff.repo_log()
         focus_row(panels[1], 2)
         focus_row(panels[1], 1)
+        settle()
         assert.is_true(#panels[2].entries > 0, "file list restored")
         local pane = panels[1].session.pane
         assert.is_true(
@@ -93,6 +127,7 @@ describe("diff log commit summary", function()
         local expected_file = panels[2].entries[2].file
         focus_row(panels[1], 2)
         focus_row(panels[1], 1)
+        settle()
         assert.are.equal(
             2,
             vim.api.nvim_win_get_cursor(panels[2].win)[1],

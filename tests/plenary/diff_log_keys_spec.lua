@@ -6,6 +6,8 @@ describe("diff log stream keys", function()
     local original_cwd
     local panels
     local full
+    local original_commit_files
+    local commit_files_calls
 
     local function run(args)
         local result = vim.system(args, { cwd = repo, text = true }):wait()
@@ -69,6 +71,12 @@ describe("diff log stream keys", function()
             }
         end
         vim.cmd.cd(repo)
+        original_commit_files = sources.commit_files
+        commit_files_calls = 0
+        sources.commit_files = function(...)
+            commit_files_calls = commit_files_calls + 1
+            return original_commit_files(...)
+        end
         diff.setup {
             listing_style = "list",
             tree_style = "unicode",
@@ -82,6 +90,7 @@ describe("diff log stream keys", function()
     end)
 
     after_each(function()
+        sources.commit_files = original_commit_files
         pcall(diff.close)
         diff.setup {
             log_paging = "page",
@@ -183,6 +192,22 @@ describe("diff log stream keys", function()
             "expected G from the file panel to reach the last commit"
         )
         assert_order "gg and G from file panel"
+    end)
+
+    it("should select a commit once when the cursor settles", function()
+        local before = commit_files_calls
+        press "j"
+        assert.are.equal(
+            before,
+            commit_files_calls,
+            "expected preview to be deferred while moving"
+        )
+        vim.wait(200)
+        assert.are.equal(
+            before + 1,
+            commit_files_calls,
+            "expected one commit selection after the cursor settles"
+        )
     end)
 
     it("should step rows with n and p", function()

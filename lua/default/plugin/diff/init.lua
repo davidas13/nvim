@@ -704,6 +704,8 @@ function M.file_history(args)
     return log_view(args, false)
 end
 
+local PREVIEW_DELAY = 50
+
 function M.repo_log()
     local config_snapshot = apply_project_config()
     local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
@@ -806,6 +808,22 @@ function M.repo_log()
         diff.show_info(pane, left, right)
     end
 
+    local preview_generation = 0
+
+    local function schedule_preview(fn)
+        preview_generation = preview_generation + 1
+        local generation = preview_generation
+        vim.defer_fn(function()
+            if generation ~= preview_generation then
+                return
+            end
+            if not api.nvim_tabpage_is_valid(session.tab) then
+                return
+            end
+            fn()
+        end, PREVIEW_DELAY)
+    end
+
     session.build_panels = function()
         for _, panel in ipairs(session.panels) do
             pcall(panel.close)
@@ -848,16 +866,26 @@ function M.repo_log()
                 selected.file = nil
                 if entry.row_role == "message" then
                     files.refresh {}
-                    show_commit_summary(entry)
+                    schedule_preview(function()
+                        if session.panels[2] ~= files then
+                            return
+                        end
+                        show_commit_summary(entry)
+                    end)
                     return
                 end
-                local entries = commit_files()
-                files.refresh(entries)
-                if #entries == 0 then
-                    diff.clear(pane)
-                    return
-                end
-                files.select_index(math.min(selected.files_row, #entries))
+                schedule_preview(function()
+                    if session.panels[2] ~= files then
+                        return
+                    end
+                    local entries = commit_files()
+                    files.refresh(entries)
+                    if #entries == 0 then
+                        diff.clear(pane)
+                        return
+                    end
+                    files.select_index(math.min(selected.files_row, #entries))
+                end)
             end,
             nil,
             panel_opts(splits[1], nil, stream and {
