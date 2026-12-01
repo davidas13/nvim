@@ -146,6 +146,27 @@ describe("diff log stream window", function()
         assert_order(panel, full, "after scrolling up")
     end)
 
+    it("should fill a cache miss asynchronously", function()
+        local full = sources.repo_log_graph "git"
+        local panel = panels[1]
+        local calls = 0
+        local original = panel.prefetch
+        panel.prefetch = function(start, count, on_done)
+            calls = calls + 1
+            original(start, count, on_done)
+        end
+
+        panel.cache_first_row = 1
+        panel.cache_entries = {}
+        focus_row(panel, #buffer_lines(panel))
+
+        assert.is_true(calls > 0, "expected a prefetch after a cache miss")
+        vim.wait(3000, function()
+            return not panel.prefetching
+        end)
+        assert_order(panel, full, "after async prefetch")
+    end)
+
     it("should jump to the first and last commits", function()
         local full = sources.repo_log_graph "git"
         local panel = panels[1]

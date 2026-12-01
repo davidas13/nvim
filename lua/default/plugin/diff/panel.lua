@@ -225,6 +225,11 @@ function M.create(entries, on_select, on_cycle, opts)
         loading = false,
         cache_first_row = 0,
         cache_entries = {},
+        prefetch = opts.prefetch,
+        prefetching = false,
+        prefetch_start = 0,
+        prefetch_end = 0,
+        fetch_generation = 0,
         row_step = opts.row_step or 0,
     }
 
@@ -514,6 +519,38 @@ function M.create(entries, on_select, on_cycle, opts)
         )
     end
 
+    local function start_prefetch(cache_start, span)
+        if not panel.prefetch then
+            return false
+        end
+        local last = cache_start + span - 1
+        if
+            panel.prefetching
+            and cache_start >= panel.prefetch_start
+            and last <= panel.prefetch_end
+        then
+            return false
+        end
+        panel.fetch_generation = panel.fetch_generation + 1
+        local generation = panel.fetch_generation
+        panel.prefetching = true
+        panel.prefetch_start = cache_start
+        panel.prefetch_end = last
+        panel.prefetch(cache_start, span, function(entries, err)
+            if generation ~= panel.fetch_generation then
+                return
+            end
+            panel.prefetching = false
+            if err or not entries or #entries == 0 then
+                return
+            end
+            panel.cache_first_row = cache_start
+            panel.cache_entries = entries
+            render_rows(panel.offset)
+        end)
+        return true
+    end
+
     local function ensure_cache(start_row, count)
         if not panel.fetch_more then
             return false
@@ -539,6 +576,16 @@ function M.create(entries, on_select, on_cycle, opts)
         if start_row + count - 1 > cache_start + span - 1 then
             cache_start = start_row
         end
+
+        if panel.cache_first_row > 0 and panel.prefetch then
+            if start_prefetch(cache_start, span) then
+                return false
+            end
+            if panel.prefetching then
+                return false
+            end
+        end
+
         local entries = panel.fetch_more(cache_start, span)
         panel.cache_first_row = cache_start
         panel.cache_entries = entries or {}
@@ -569,7 +616,9 @@ function M.create(entries, on_select, on_cycle, opts)
                 start_row = math.max(1, panel.total_rows - keep + 1)
             end
         end
-        ensure_cache(start_row, keep)
+        if not ensure_cache(start_row, keep) then
+            return false
+        end
         local wanted_global = cursor_global_row()
         local labels = {}
         local items = {}

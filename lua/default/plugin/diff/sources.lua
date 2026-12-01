@@ -315,7 +315,7 @@ local function normalize_parent(parent)
     return parent:match ".-:([%w]+)$" or parent
 end
 
-local function raw_git(root, rel, offset, limit)
+local function git_log_args(rel, offset, limit)
     local args = {
         "git",
         "log",
@@ -329,8 +329,12 @@ local function raw_git(root, rel, offset, limit)
         table.insert(args, "--max-count=" .. tostring(limit))
     end
     append_path(args, rel)
+    return args
+end
+
+local function parse_git_commits(text)
     local commits = {}
-    for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
+    for line in vim.gsplit(text or "", "\n", { plain = true }) do
         local hash, parents, full, date, author, decor, msg =
             parse_git_line(line)
         if hash then
@@ -348,6 +352,10 @@ local function raw_git(root, rel, offset, limit)
         end
     end
     return commits
+end
+
+local function raw_git(root, rel, offset, limit)
+    return parse_git_commits(output(git_log_args(rel, offset, limit), root))
 end
 
 local function normalize_hg_parent(parent)
@@ -462,6 +470,31 @@ function M.build_child_index(root, vcs, rel)
     return map
 end
 
+local function entries_from_commits(
+    commits,
+    root,
+    vcs,
+    rel,
+    file,
+    style,
+    first,
+    limit,
+    child_map
+)
+    local rows = graph_module.render(
+        commits,
+        style,
+        child_map or M.build_child_index(root, vcs, rel)
+    )
+    local from = first > 1 and 3 or 1
+    local to = from + limit * 2 - 1
+    local selected = {}
+    for index = from, math.min(to, #rows) do
+        table.insert(selected, rows[index])
+    end
+    return entries_from_graph(selected, file, rel, style)
+end
+
 local function graph_entries(
     root,
     vcs,
@@ -499,18 +532,17 @@ local function graph_entries(
         end
     end
 
-    local rows = graph_module.render(
+    return entries_from_commits(
         commits,
+        root,
+        vcs,
+        rel,
+        file,
         style,
-        child_map or M.build_child_index(root, vcs, rel)
+        first,
+        limit,
+        child_map
     )
-    local from = first > 1 and 3 or 1
-    local to = from + limit * 2 - 1
-    local selected = {}
-    for index = from, math.min(to, #rows) do
-        table.insert(selected, rows[index])
-    end
-    return entries_from_graph(selected, file, rel, style)
 end
 
 function M.repo_log_graph_chunk(vcs, style, indent, offset, limit, child_map)
@@ -579,6 +611,13 @@ function M.repo_log_commit_count(root, vcs)
     return count
 end
 
+local function row_request(first_row, count)
+    local commit_index = math.floor((first_row + 1) / 2)
+    local drop = first_row % 2 == 0 and 1 or 0
+    local needed = math.floor((count + drop + 1) / 2)
+    return commit_index, drop, needed
+end
+
 function M.repo_log_rows(vcs, style, indent, first_row, count, child_map)
     if first_row < 1 or count < 1 then
         return {}, false
@@ -588,9 +627,7 @@ function M.repo_log_rows(vcs, style, indent, first_row, count, child_map)
     if not root then
         return {}, false
     end
-    local commit_index = math.floor((first_row + 1) / 2)
-    local drop = first_row % 2 == 0 and 1 or 0
-    local needed = math.floor((count + drop + 1) / 2)
+    local commit_index, drop, needed = row_request(first_row, count)
     local entries = graph_entries(
         root,
         vcs,
@@ -609,6 +646,73 @@ function M.repo_log_rows(vcs, style, indent, first_row, count, child_map)
     local total_rows = M.repo_log_total_rows(vcs)
     local has_more = first_row + #selected - 1 < total_rows
     return selected, has_more
+end
+
+function M.prefetch_repo_log_rows(
+    vcs,
+    style,
+    indent,
+    first_row,
+    count,
+    child_map,
+    on_done
+)
+    if first_row < 1 or count < 1 then
+        vim.schedule(function()
+            on_done({}, nil)
+        end)
+        return
+    end
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root then
+        vim.schedule(function()
+            on_done({}, nil)
+        end)
+        return
+    end
+    local commit_index, drop, needed = row_request(first_row, count)
+    local start = commit_index > 1 and commit_index - 1 or 1
+    local wanted = needed + (commit_index > 1 and 2 or 1)
+
+    if vcs ~= "git" then
+        vim.schedule(function()
+            local entries =
+                M.repo_log_rows(vcs, style, indent, first_row, count, child_map)
+            on_done(entries, nil)
+        end)
+        return
+    end
+
+    vim.system(
+        git_log_args(nil, start, wanted),
+        { cwd = root, text = true },
+        function(obj)
+            vim.schedule(function()
+                if obj.code ~= 0 then
+                    on_done(nil, "git log exited with " .. tostring(obj.code))
+                    return
+                end
+                local commits = parse_git_commits(obj.stdout)
+                local entries = entries_from_commits(
+                    commits,
+                    root,
+                    vcs,
+                    nil,
+                    nil,
+                    style,
+                    commit_index,
+                    needed,
+                    child_map
+                )
+                local selected = {}
+                for index = drop + 1, math.min(drop + count, #entries) do
+                    selected[#selected + 1] = entries[index]
+                end
+                on_done(selected, nil)
+            end)
+        end
+    )
 end
 
 function M.commit_body(rev, vcs)

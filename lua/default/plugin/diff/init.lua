@@ -877,6 +877,17 @@ function M.repo_log()
                         stream_children
                     )
                 end,
+                prefetch = function(offset, count, on_done)
+                    sources.prefetch_repo_log_rows(
+                        stream_vcs,
+                        stream_style,
+                        nil,
+                        offset,
+                        count,
+                        stream_children,
+                        on_done
+                    )
+                end,
             } or nil)
         )
         session.panels[1] = graph
