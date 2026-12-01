@@ -194,6 +194,7 @@ function M.create(entries, on_select, on_cycle, opts)
         buf = buf,
         entries = {},
         all_items = {},
+        line_commits = {},
         view_items = {},
         header_count = 0,
         tree = nil,
@@ -409,6 +410,7 @@ function M.create(entries, on_select, on_cycle, opts)
             graph = entry.graph,
             graph_style = entry.graph_style,
             highlights = entry.highlights,
+            commit_index = entry.commit_index,
         }
     end
 
@@ -617,13 +619,16 @@ function M.create(entries, on_select, on_cycle, opts)
         local wanted_global = cursor_global_row()
         local labels = {}
         local items = {}
+        local commits = {}
         for index = 1, keep do
             local entry =
                 panel.cache_entries[start_row - panel.cache_first_row + index]
             if not entry then
                 break
             end
-            items[#items + 1] = make_item(entry)
+            local item = make_item(entry)
+            items[#items + 1] = item
+            commits[#commits + 1] = item.commit_index
             labels[#labels + 1] = entry.label or ""
         end
         if #items == 0 then
@@ -631,6 +636,7 @@ function M.create(entries, on_select, on_cycle, opts)
         end
         panel.all_items = items
         panel.view_items = items
+        panel.line_commits = commits
         panel.offset = start_row
         panel.has_more = panel.total_rows > 0
             and start_row + #items - 1 < panel.total_rows
@@ -762,6 +768,7 @@ function M.create(entries, on_select, on_cycle, opts)
             and new_entries == panel.entries
         panel.entries = new_entries or {}
         panel.all_items = {}
+        panel.line_commits = {}
         if panel.style == "tree" then
             if not reuse_tree then
                 panel.tree = build_tree(panel.entries, panel.cwd)
@@ -776,7 +783,9 @@ function M.create(entries, on_select, on_cycle, opts)
             )
         else
             for _, entry in ipairs(panel.entries) do
-                table.insert(panel.all_items, make_item(entry))
+                local item = make_item(entry)
+                table.insert(panel.all_items, item)
+                table.insert(panel.line_commits, item.commit_index)
             end
         end
         if panel.stream then
@@ -1062,6 +1071,13 @@ function M.create(entries, on_select, on_cycle, opts)
     end
 
     panel.ensure_visible = ensure_visible
+    panel.current_commit_index = function()
+        if not api.nvim_win_is_valid(win) then
+            return nil
+        end
+        local row = api.nvim_win_get_cursor(win)[1]
+        return panel.line_commits[item_row(row)]
+    end
     panel.go_bottom = go_bottom
     panel.go_top = go_top
 

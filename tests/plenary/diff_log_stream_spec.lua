@@ -87,6 +87,7 @@ describe("diff log stream window", function()
             page_size = 100,
         }
         vim.cmd.cd(original_cwd)
+        vim.wait(500)
         vim.fn.delete(repo, "rf")
     end)
 
@@ -110,6 +111,64 @@ describe("diff log stream window", function()
                     "expected row " .. first_row .. " offset " .. offset
                 )
             end
+        end
+    end)
+
+    it("should assign commit indexes that match full graph rows", function()
+        local full = sources.repo_log_graph "git"
+        local children = sources.repo_log_child_index "git"
+        for first_row = 1, 6 do
+            local rows = sources.repo_log_rows(
+                "git",
+                "unicode",
+                nil,
+                first_row,
+                3,
+                children
+            )
+            assert.are.equal(3, #rows, "expected three rows from " .. first_row)
+            for offset = 1, 3 do
+                local global_row = first_row + offset - 1
+                assert.are.equal(
+                    full[global_row].commit_index,
+                    rows[offset].commit_index,
+                    "expected commit index at row " .. global_row
+                )
+            end
+        end
+    end)
+
+    it("should keep line commit mapping when window slides down", function()
+        local panel = panels[1]
+        focus_row(panel, #buffer_lines(panel))
+        assert.is_true(panel.offset > 1, "expected the window to move down")
+        local children = sources.repo_log_child_index "git"
+        local rows = sources.repo_log_rows(
+            "git",
+            "unicode",
+            nil,
+            panel.offset,
+            #buffer_lines(panel),
+            children
+        )
+        assert.are.equal(
+            #buffer_lines(panel),
+            #rows,
+            "expected the source window to match the buffer"
+        )
+        for index, item in ipairs(panel.all_items) do
+            assert.are.equal(
+                rows[index].commit_index,
+                item.commit_index,
+                "expected item commit index at buffer row " .. index
+            )
+        end
+        for index, commit_index in ipairs(panel.line_commits) do
+            assert.are.equal(
+                rows[index].commit_index,
+                commit_index,
+                "expected line commit index at buffer row " .. index
+            )
         end
     end)
 

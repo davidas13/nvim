@@ -71,6 +71,8 @@ local config = {
     page_size = 100,
     log_paging = "page",
     log_chunk = 200,
+    log_max_count = 5000,
+    log_order = "date",
     panel_width = 50,
     panel_height = 5,
     tab_title = "Diff",
@@ -158,6 +160,8 @@ function M.setup(opts)
     config.page_size = opts.page_size or config.page_size
     config.log_paging = opts.log_paging or config.log_paging
     config.log_chunk = opts.log_chunk or config.log_chunk
+    config.log_max_count = opts.log_max_count or config.log_max_count
+    config.log_order = opts.log_order or config.log_order
     config.panel_width = opts.panel_width or config.panel_width
     config.panel_height = opts.panel_height or config.panel_height
     config.tab_title = opts.tab_title or config.tab_title
@@ -715,13 +719,19 @@ function M.repo_log()
         config = config_snapshot
         return
     end
+    sources.set_log_order(config.log_order)
     local stream = config.log_paging == "stream"
+    local chunk_mode = config.log_paging == "chunk"
     local stream_style = config.tree_style
     local stream_vcs = vcs
     local stream_chunk = math.max(1, config.log_chunk)
+    local chunk_limit = math.max(1, config.log_max_count)
     local stream_has_more = false
     local stream_total_rows = 0
-    local stream_children = stream and sources.repo_log_child_index(vcs) or nil
+    local chunk_has_more = false
+    local stream_children = (stream or chunk_mode)
+            and sources.repo_log_child_index(vcs)
+        or nil
     local graph_entries
     if stream then
         stream_total_rows = sources.repo_log_total_rows(vcs)
@@ -737,6 +747,15 @@ function M.repo_log()
         if stream_total_rows > 0 then
             stream_has_more = #graph_entries < stream_total_rows
         end
+    elseif chunk_mode then
+        graph_entries, chunk_has_more = sources.repo_log_graph_chunk(
+            vcs,
+            stream_style,
+            config.tree_indent,
+            1,
+            chunk_limit,
+            stream_children
+        )
     else
         graph_entries =
             sources.repo_log_graph(vcs, config.tree_style, config.tree_indent)
@@ -759,6 +778,35 @@ function M.repo_log()
         panels = {},
         state = { name = "log", profile = nil },
     }
+    local chunk_start = 1
+
+    local function refresh_graph_chunk(offset)
+        local start = math.max(1, offset)
+        local entries, has_more = sources.repo_log_graph_chunk(
+            stream_vcs,
+            stream_style,
+            config.tree_indent,
+            start,
+            chunk_limit,
+            stream_children
+        )
+        if #entries == 0 and start > 1 then
+            return false
+        end
+        chunk_start = start
+        graph_entries = entries
+        chunk_has_more = has_more
+        local graph_panel = session.panels[1]
+        if not graph_panel then
+            return true
+        end
+        graph_panel.refresh(entries)
+        if api.nvim_win_is_valid(graph_panel.win) then
+            api.nvim_set_current_win(graph_panel.win)
+            graph_panel.select_index(1)
+        end
+        return true
+    end
 
     local function commit_files()
         return sources.commit_files(selected.rev, vcs)
@@ -888,37 +936,64 @@ function M.repo_log()
                 end)
             end,
             nil,
-            panel_opts(splits[1], nil, stream and {
-                stream = true,
-                smooth = true,
-                chunk_size = stream_chunk,
-                row_step = 0,
-                total_rows = stream_total_rows,
-                has_more = stream_has_more,
-                fetch_more = function(offset, count)
-                    return sources.repo_log_rows(
-                        stream_vcs,
-                        stream_style,
-                        nil,
-                        offset,
-                        count,
-                        stream_children
-                    )
-                end,
-                prefetch = function(offset, count, on_done)
-                    sources.prefetch_repo_log_rows(
-                        stream_vcs,
-                        stream_style,
-                        nil,
-                        offset,
-                        count,
-                        stream_children,
-                        on_done
-                    )
-                end,
-            } or nil)
+            panel_opts(
+                splits[1],
+                nil,
+                stream
+                        and {
+                            stream = true,
+                            smooth = true,
+                            chunk_size = stream_chunk,
+                            row_step = 0,
+                            total_rows = stream_total_rows,
+                            has_more = stream_has_more,
+                            fetch_more = function(offset, count)
+                                return sources.repo_log_rows(
+                                    stream_vcs,
+                                    stream_style,
+                                    nil,
+                                    offset,
+                                    count,
+                                    stream_children
+                                )
+                            end,
+                            prefetch = function(offset, count, on_done)
+                                sources.prefetch_repo_log_rows(
+                                    stream_vcs,
+                                    stream_style,
+                                    nil,
+                                    offset,
+                                    count,
+                                    stream_children,
+                                    on_done
+                                )
+                            end,
+                        }
+                    or (chunk_mode and { chunk = true, page_size = 0 } or nil)
+            )
         )
         session.panels[1] = graph
+        if chunk_mode then
+            local base_set_page = graph.set_page
+            graph.set_page = function(page)
+                if page > graph.page then
+                    if
+                        chunk_has_more
+                        and refresh_graph_chunk(chunk_start + chunk_limit)
+                    then
+                        return
+                    end
+                elseif page < graph.page then
+                    if
+                        chunk_start > 1
+                        and refresh_graph_chunk(chunk_start - chunk_limit)
+                    then
+                        return
+                    end
+                end
+                base_set_page(page)
+            end
+        end
         api.nvim_set_current_win(graph.win)
         local files
         files = panel_module.create(commit_files(), function(file)

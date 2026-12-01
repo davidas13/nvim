@@ -66,6 +66,7 @@ describe("diff log commit summary", function()
         sources.commit_files = original_commit_files
         pcall(diff.close)
         vim.cmd.cd(original_cwd)
+        vim.wait(500)
         vim.fn.delete(repo, "rf")
     end)
 

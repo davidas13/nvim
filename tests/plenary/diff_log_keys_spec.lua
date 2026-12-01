@@ -98,6 +98,7 @@ describe("diff log stream keys", function()
             page_size = 100,
         }
         vim.cmd.cd(original_cwd)
+        vim.wait(500)
         vim.fn.delete(repo, "rf")
     end)
 

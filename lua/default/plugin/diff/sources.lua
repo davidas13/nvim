@@ -4,6 +4,21 @@ local M = {}
 
 local MARKS = { ".jj", ".git", ".hg" }
 
+-- Mode date keeps the graph output identical to gitgraph.nvim. Mode topo is a
+-- separate opt-in because it changes commit order and lanes.
+local log_order = "date"
+
+local function order_flag()
+    if log_order == "topo" then
+        return "--topo-order"
+    end
+    return "--date-order"
+end
+
+function M.set_log_order(order)
+    log_order = order == "topo" and "topo" or "date"
+end
+
 local function normalize(path)
     return vim.fs.normalize(path)
 end
@@ -322,7 +337,7 @@ local function git_log_args(rel, offset, limit)
         "--format=%h|%p|%H|%ad|%an|%d|%s",
         "--date=format:%H:%M:%S %d-%m-%Y",
         "--color=never",
-        "--date-order",
+        order_flag(),
     }
     if limit then
         table.insert(args, "--skip=" .. tostring((offset or 1) - 1))
@@ -447,7 +462,7 @@ end
 function M.build_child_index(root, vcs, rel)
     local map = {}
     if vcs == "git" then
-        local args = { "git", "log", "--format=%h|%p" }
+        local args = { "git", "log", "--format=%h|%p", order_flag() }
         append_path(args, rel)
         for line in vim.gsplit(output(args, root), "\n", { plain = true }) do
             local hash, parents = line:match "^(%x+)|(.*)$"
@@ -492,7 +507,15 @@ local function entries_from_commits(
     for index = from, math.min(to, #rows) do
         table.insert(selected, rows[index])
     end
-    return entries_from_graph(selected, file, rel, style)
+    local entries = entries_from_graph(selected, file, rel, style)
+    local commit_counter = 0
+    for _, entry in ipairs(entries) do
+        if entry.row_role == "metadata" then
+            commit_counter = commit_counter + 1
+        end
+        entry.commit_index = (first or 1) + commit_counter - 1
+    end
+    return entries
 end
 
 local function graph_entries(
@@ -509,12 +532,16 @@ local function graph_entries(
     if not limit then
         local reader = ({ git = raw_git, hg = raw_hg, jj = raw_jj })[vcs]
             or raw_git
-        return entries_from_graph(
-            graph_module.render(reader(root, rel), style),
-            file,
-            rel,
-            style
-        )
+        local rows = graph_module.render(reader(root, rel), style)
+        local entries = entries_from_graph(rows, file, rel, style)
+        local commit_counter = 0
+        for _, entry in ipairs(entries) do
+            if entry.row_role == "metadata" then
+                commit_counter = commit_counter + 1
+            end
+            entry.commit_index = commit_counter
+        end
+        return entries
     end
 
     local first = offset or 1
