@@ -212,13 +212,20 @@ function M.create(entries, on_select, on_cycle, opts)
         page = 1,
         page_count = 1,
         stream = opts.stream or false,
+        smooth = opts.smooth or opts.viewport_window or false,
         offset = 1,
         has_more = opts.has_more or false,
         fetch_more = opts.fetch_more,
         chunk_size = opts.chunk_size or 100,
         window_size = opts.window_size or 0,
         viewport_window = opts.viewport_window or false,
+        total_rows = opts.total_rows or 0,
+        adjusting = false,
+        ensuring = false,
         loading = false,
+        cache_first_row = 0,
+        cache_entries = {},
+        row_step = opts.row_step or 0,
     }
 
     local function item_row(row)
@@ -340,7 +347,7 @@ function M.create(entries, on_select, on_cycle, opts)
         end
         if #lines == 0 then
             table.insert(lines, panel.empty_label)
-        elseif panel.stream and panel.has_more then
+        elseif panel.stream and panel.has_more and not panel.smooth then
             table.insert(lines, "-- More --")
         end
         vim.bo[buf].modifiable = true
@@ -357,7 +364,12 @@ function M.create(entries, on_select, on_cycle, opts)
                 hl_group = "Comment",
             })
         end
-        if panel.stream and panel.has_more and #lines > 0 then
+        if
+            panel.stream
+            and panel.has_more
+            and #lines > 0
+            and not panel.smooth
+        then
             api.nvim_buf_set_extmark(buf, HEADER_NS, #lines - 1, 0, {
                 end_col = #lines[#lines],
                 hl_group = "Comment",
@@ -372,6 +384,10 @@ function M.create(entries, on_select, on_cycle, opts)
             end
         end
     end
+
+    local render_rows
+    local shift_window
+    local ensure_visible
 
     local function make_item(entry)
         return {
@@ -391,12 +407,23 @@ function M.create(entries, on_select, on_cycle, opts)
         }
     end
 
+    local function stream_row_step()
+        if panel.row_step > 0 then
+            return panel.row_step
+        end
+        return math.max(10, api.nvim_win_get_height(win))
+    end
+
     local function load_more()
+        if panel.smooth then
+            shift_window(stream_row_step())
+            return true
+        end
         if not panel.stream or panel.loading or not panel.has_more then
-            return
+            return false
         end
         if not panel.fetch_more then
-            return
+            return false
         end
         panel.loading = true
         local row = api.nvim_win_get_cursor(win)[1]
@@ -406,10 +433,7 @@ function M.create(entries, on_select, on_cycle, opts)
             table.insert(panel.all_items, make_item(entry))
         end
         panel.has_more = more and true or false
-        local keep = panel.window_size
-        if panel.viewport_window and api.nvim_win_is_valid(win) then
-            keep = math.max(10, api.nvim_win_get_height(win) + 4)
-        end
+        local keep = window_keep()
         local trimmed = 0
         while keep > 0 and #panel.all_items > keep do
             table.remove(panel.all_items, 1)
@@ -422,6 +446,333 @@ function M.create(entries, on_select, on_cycle, opts)
                 win,
                 { math.max(panel.header_count + 1, row - trimmed), 0 }
             )
+        end
+        panel.loading = false
+    end
+
+    local function win_height()
+        if not api.nvim_win_is_valid(win) then
+            return math.max(10, math.floor(vim.o.lines / 2))
+        end
+        return math.max(10, api.nvim_win_get_height(win))
+    end
+
+    local function window_metrics()
+        local height = win_height()
+        return math.max(1, height), math.max(1, height), math.max(1, height)
+    end
+
+    local function replace_stream_lines(start, finish, labels)
+        vim.bo[buf].modifiable = true
+        vim.bo[buf].readonly = false
+        api.nvim_buf_set_lines(buf, start, finish, false, labels)
+        vim.bo[buf].readonly = true
+        vim.bo[buf].modifiable = false
+    end
+
+    local function highlight_stream_row(index)
+        local item = panel.all_items[index]
+        if not item then
+            return
+        end
+        local row = index - 1
+        if item.highlights then
+            apply_spans(buf, row, item.highlights)
+        elseif item.graph and item.graph ~= "" then
+            highlight_graph(buf, row, item.graph, item.graph_style)
+        end
+    end
+
+    local function set_cursor(row)
+        if not api.nvim_win_is_valid(win) then
+            return
+        end
+        panel.adjusting = true
+        api.nvim_win_set_cursor(win, {
+            math.max(
+                panel.header_count + 1,
+                math.min(row, panel.header_count + #panel.all_items)
+            ),
+            0,
+        })
+        panel.adjusting = false
+    end
+
+    local function row_step()
+        if panel.row_step > 0 then
+            return panel.row_step
+        end
+        return math.max(10, win_height())
+    end
+
+    local function window_span()
+        return math.max(
+            200,
+            row_step() * 4,
+            panel.chunk_size * 2,
+            win_height() * 4
+        )
+    end
+
+    local function ensure_cache(start_row, count)
+        if not panel.fetch_more then
+            return false
+        end
+        local last = start_row + count - 1
+        local cache_last = panel.cache_first_row + #panel.cache_entries - 1
+        if
+            panel.cache_first_row > 0
+            and start_row >= panel.cache_first_row
+            and last <= cache_last
+        then
+            return true
+        end
+        local span = math.max(window_span(), count)
+        local cache_start =
+            math.max(1, start_row - math.floor((span - count) / 2))
+        if
+            panel.total_rows > 0
+            and cache_start + span - 1 > panel.total_rows
+        then
+            cache_start = math.max(1, panel.total_rows - span + 1)
+        end
+        if start_row + count - 1 > cache_start + span - 1 then
+            cache_start = start_row
+        end
+        local entries = panel.fetch_more(cache_start, span)
+        panel.cache_first_row = cache_start
+        panel.cache_entries = entries or {}
+        return true
+    end
+
+    local function cursor_global_row()
+        if not api.nvim_win_is_valid(win) then
+            return panel.offset
+        end
+        return panel.offset + api.nvim_win_get_cursor(win)[1] - 1
+    end
+
+    render_rows = function(start_row)
+        if not panel.stream or not panel.smooth or not panel.fetch_more then
+            return false
+        end
+        if #panel.all_items == 0 then
+            return false
+        end
+        if start_row < 1 then
+            start_row = 1
+        end
+        local keep = math.max(math.max(30, win_height() * 3), row_step() * 3)
+        if panel.total_rows > 0 then
+            keep = math.min(keep, panel.total_rows)
+            if start_row + keep - 1 > panel.total_rows then
+                start_row = math.max(1, panel.total_rows - keep + 1)
+            end
+        end
+        ensure_cache(start_row, keep)
+        local wanted_global = cursor_global_row()
+        local labels = {}
+        local items = {}
+        for index = 1, keep do
+            local entry =
+                panel.cache_entries[start_row - panel.cache_first_row + index]
+            if not entry then
+                break
+            end
+            items[#items + 1] = make_item(entry)
+            labels[#labels + 1] = entry.label or ""
+        end
+        if #items == 0 then
+            return false
+        end
+        panel.all_items = items
+        panel.view_items = items
+        panel.offset = start_row
+        panel.has_more = panel.total_rows > 0
+            and start_row + #items - 1 < panel.total_rows
+        render_page()
+        local row = wanted_global - start_row + 1
+        if row >= 1 and row <= #items then
+            set_cursor(row_for_item(row))
+        else
+            set_cursor(row_for_item(1))
+        end
+        return true
+    end
+
+    shift_window = function(delta)
+        if not panel.stream or not panel.smooth or #panel.all_items == 0 then
+            return false
+        end
+        return render_rows(panel.offset + delta)
+    end
+
+    ensure_visible = function()
+        if not panel.stream or not panel.smooth then
+            return
+        end
+        if not api.nvim_win_is_valid(win) or #panel.all_items == 0 then
+            return
+        end
+        if panel.ensuring then
+            return
+        end
+        panel.ensuring = true
+        local margin = win_height()
+        local keep = #panel.all_items
+        local cursor_row = api.nvim_win_get_cursor(win)[1]
+        local cursor_global = panel.offset + cursor_row - 1
+        local start = panel.offset
+        if cursor_global - start < margin then
+            start = cursor_global - margin
+        elseif start + keep - 1 - cursor_global < margin then
+            start = cursor_global - keep + margin + 1
+        end
+        if start ~= panel.offset then
+            render_rows(start)
+        end
+        panel.ensuring = false
+    end
+
+    local function window_keep()
+        if panel.smooth and api.nvim_win_is_valid(win) then
+            return win_height()
+        end
+        if panel.viewport_window and api.nvim_win_is_valid(win) then
+            return math.max(10, api.nvim_win_get_height(win) + 4)
+        end
+        return panel.window_size
+    end
+
+    local function clamp_cursor(row)
+        if not api.nvim_win_is_valid(win) then
+            return
+        end
+        local last = panel.header_count + #panel.view_items
+        api.nvim_win_set_cursor(
+            win,
+            { math.max(panel.header_count + 1, math.min(row, last)), 0 }
+        )
+    end
+
+    local function load_prev()
+        if panel.smooth then
+            shift_window(-stream_row_step())
+            return true
+        end
+        if not panel.stream or panel.loading or panel.offset <= 1 then
+            return false
+        end
+        if not panel.fetch_more then
+            return false
+        end
+        panel.loading = true
+        local row = api.nvim_win_get_cursor(win)[1]
+        local wanted = math.min(panel.chunk_size, panel.offset - 1)
+        local first_row = panel.offset - wanted
+        local entries = panel.fetch_more(first_row, wanted)
+        local previous = {}
+        for _, entry in ipairs(entries or {}) do
+            table.insert(previous, make_item(entry))
+        end
+        panel.all_items = vim.list_extend(previous, panel.all_items)
+        panel.offset = first_row
+        local keep = window_keep()
+        local trimmed = 0
+        while keep > 0 and #panel.all_items > keep do
+            table.remove(panel.all_items)
+            trimmed = trimmed + 1
+        end
+        render_page()
+        clamp_cursor(row + #previous)
+        panel.loading = false
+        return true
+    end
+
+    local function go_top()
+        if not panel.stream or panel.loading then
+            return
+        end
+        if panel.smooth then
+            render_rows(1)
+            return
+        end
+        if panel.offset == 1 then
+            if api.nvim_win_is_valid(win) then
+                api.nvim_win_set_cursor(win, { row_for_item(1), 0 })
+            end
+            return
+        end
+        if not panel.fetch_more then
+            return
+        end
+        local wanted = panel.chunk_size
+        if panel.total_rows > 0 then
+            wanted = math.min(wanted, panel.total_rows)
+        end
+        panel.loading = true
+        local entries, more = panel.fetch_more(1, wanted)
+        panel.all_items = {}
+        for _, entry in ipairs(entries or {}) do
+            table.insert(panel.all_items, make_item(entry))
+        end
+        panel.offset = 1
+        panel.has_more = more and true or false
+        render_page()
+        if api.nvim_win_is_valid(win) then
+            api.nvim_win_set_cursor(win, { row_for_item(1), 0 })
+        end
+        panel.loading = false
+    end
+
+    local function go_bottom()
+        if not panel.stream or panel.loading then
+            return
+        end
+        if panel.smooth then
+            if panel.total_rows > 0 then
+                render_rows(panel.total_rows)
+                if api.nvim_win_is_valid(win) then
+                    api.nvim_win_set_cursor(
+                        win,
+                        { row_for_item(#panel.all_items), 0 }
+                    )
+                end
+            end
+            return
+        end
+        if not panel.fetch_more then
+            return
+        end
+        local _, _, batch = window_metrics()
+        if panel.batch_rows > 0 then
+            batch = panel.batch_rows
+        end
+        local total = panel.total_rows
+        if total <= 0 then
+            while panel.has_more and append_stream(batch) do
+            end
+            if api.nvim_win_is_valid(win) then
+                api.nvim_win_set_cursor(
+                    win,
+                    { row_for_item(#panel.all_items), 0 }
+                )
+            end
+            return
+        end
+        local wanted = math.min(batch, total)
+        local first_row = total - wanted + 1
+        panel.loading = true
+        local entries = panel.fetch_more(first_row, wanted)
+        panel.all_items = {}
+        for _, entry in ipairs(entries or {}) do
+            table.insert(panel.all_items, make_item(entry))
+        end
+        panel.offset = first_row
+        panel.has_more = first_row + #panel.all_items - 1 < total
+        render_page()
+        if api.nvim_win_is_valid(win) then
+            api.nvim_win_set_cursor(win, { row_for_item(#panel.all_items), 0 })
         end
         panel.loading = false
     end
@@ -452,6 +803,8 @@ function M.create(entries, on_select, on_cycle, opts)
         if panel.stream then
             panel.offset = 1
             panel.has_more = has_more and true or false
+            panel.cache_first_row = 1
+            panel.cache_entries = new_entries or {}
         end
         render_page()
     end
@@ -460,6 +813,8 @@ function M.create(entries, on_select, on_cycle, opts)
         if panel.stream then
             if page > panel.page then
                 load_more()
+            elseif page < panel.page then
+                load_prev()
             end
             return
         end
@@ -503,9 +858,12 @@ function M.create(entries, on_select, on_cycle, opts)
         index = ((index - 1) % total) + 1
         if panel.stream then
             while
-                index > panel.offset + #panel.all_items - 1 and panel.has_more
+                index > panel.offset + #panel.all_items - 1
+                and panel.has_more
+                and load_more()
             do
-                load_more()
+            end
+            while index < panel.offset and panel.offset > 1 and load_prev() do
             end
             index = math.max(
                 panel.offset,
@@ -542,6 +900,44 @@ function M.create(entries, on_select, on_cycle, opts)
             return
         end
         local index = global_index()
+        if panel.stream then
+            local target = index + step
+            if target < 1 then
+                target = 1
+            end
+            if panel.total_rows > 0 and target > panel.total_rows then
+                target = panel.total_rows
+            end
+            for _ = 1, 4 do
+                local changed = false
+                while
+                    target > panel.offset + #panel.all_items - 1
+                    and panel.has_more
+                    and load_more()
+                do
+                    changed = true
+                end
+                while
+                    target < panel.offset
+                    and panel.offset > 1
+                    and load_prev()
+                do
+                    changed = true
+                end
+                if
+                    target <= panel.offset + #panel.all_items - 1
+                    and target >= panel.offset
+                then
+                    select_global(target)
+                    return
+                end
+                if not changed then
+                    break
+                end
+            end
+            select_global(target)
+            return
+        end
         if panel.stream and step > 0 then
             local last = panel.offset + #panel.all_items - 1
             if index >= last then
@@ -560,30 +956,29 @@ function M.create(entries, on_select, on_cycle, opts)
 
     refresh(entries, panel.has_more)
 
-    panel.autocmd = api.nvim_create_autocmd(
-        { "CursorMoved", "BufLeave", "WinLeave" },
-        {
-            buffer = buf,
-            callback = function(ev)
-                close_tooltip()
-                if ev.event ~= "CursorMoved" then
-                    return
-                end
-                if not api.nvim_win_is_valid(win) then
-                    return
-                end
-                local row = api.nvim_win_get_cursor(win)[1]
-                select_item(panel.view_items[item_row(row)])
-                if panel.stream and panel.has_more then
-                    local last =
-                        api.nvim_buf_get_lines(buf, row - 1, row, false)
-                    if last[1] == "-- More --" then
-                        load_more()
-                    end
-                end
-            end,
-        }
-    )
+    panel.autocmd = api.nvim_create_autocmd({
+        "CursorMoved",
+        "WinScrolled",
+        "BufLeave",
+        "WinLeave",
+    }, {
+        buffer = buf,
+        callback = function(ev)
+            close_tooltip()
+            if ev.event ~= "CursorMoved" and ev.event ~= "WinScrolled" then
+                return
+            end
+
+            if not api.nvim_win_is_valid(win) then
+                return
+            end
+            local row = api.nvim_win_get_cursor(win)[1]
+            select_item(panel.view_items[item_row(row)])
+            if panel.stream and panel.smooth and not panel.adjusting then
+                ensure_visible()
+            end
+        end,
+    })
 
     api.nvim_buf_set_keymap(buf, "n", "K", "", {
         callback = show_path_tooltip,
@@ -592,7 +987,12 @@ function M.create(entries, on_select, on_cycle, opts)
 
     if opts.on_layout then
         api.nvim_buf_set_keymap(buf, "n", "L", "", {
-            callback = opts.on_layout,
+            callback = function()
+                opts.on_layout()
+                if panel.stream and panel.smooth then
+                    ensure_visible()
+                end
+            end,
             desc = "Toggle Diff layout",
         })
     end
@@ -667,6 +1067,20 @@ function M.create(entries, on_select, on_cycle, opts)
         end,
         desc = "Previous diff",
     })
+
+    api.nvim_buf_set_keymap(buf, "n", "gg", "", {
+        callback = go_top,
+        desc = "Return to the newest commit",
+    })
+
+    api.nvim_buf_set_keymap(buf, "n", "G", "", {
+        callback = go_bottom,
+        desc = "Jump to the oldest loaded commit",
+    })
+
+    panel.ensure_visible = ensure_visible
+    panel.go_bottom = go_bottom
+    panel.go_top = go_top
 
     function panel.refresh(new_entries, has_more)
         refresh(new_entries, has_more)

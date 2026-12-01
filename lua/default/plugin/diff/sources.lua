@@ -534,6 +534,83 @@ function M.repo_log_graph_chunk(vcs, style, indent, offset, limit, child_map)
     return entries, has_more
 end
 
+function M.repo_log_total_rows(vcs)
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root then
+        return 0
+    end
+    local commits = M.repo_log_commit_count(root, vcs)
+    if commits <= 0 then
+        return 0
+    end
+    return commits * 2 - 1
+end
+
+function M.repo_log_commit_count(root, vcs)
+    if not root then
+        return 0
+    end
+    local args
+    if vcs == "git" then
+        args = { "git", "rev-list", "--count", "HEAD" }
+    elseif vcs == "hg" then
+        args = { "hg", "log", "--color", "never", "-T", "{node}\n" }
+    else
+        args = {
+            "jj",
+            "log",
+            "--no-pager",
+            "--color=never",
+            "-T",
+            "change_id.short()",
+        }
+    end
+    local text = output(args, root)
+    if vcs == "git" then
+        return tonumber(vim.trim(text)) or 0
+    end
+    local count = 0
+    for line in vim.gsplit(text, "\n", { plain = true }) do
+        if vim.trim(line) ~= "" then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function M.repo_log_rows(vcs, style, indent, first_row, count, child_map)
+    if first_row < 1 or count < 1 then
+        return {}, false
+    end
+    local probe = vim.fn.getcwd() .. "/__diff_explorer_probe__"
+    local root = M.root(probe, vcs)
+    if not root then
+        return {}, false
+    end
+    local commit_index = math.floor((first_row + 1) / 2)
+    local drop = first_row % 2 == 0 and 1 or 0
+    local needed = math.floor((count + drop + 1) / 2)
+    local entries = graph_entries(
+        root,
+        vcs,
+        nil,
+        nil,
+        style,
+        indent,
+        commit_index,
+        needed,
+        child_map
+    )
+    local selected = {}
+    for index = drop + 1, math.min(drop + count, #entries) do
+        selected[#selected + 1] = entries[index]
+    end
+    local total_rows = M.repo_log_total_rows(vcs)
+    local has_more = first_row + #selected - 1 < total_rows
+    return selected, has_more
+end
+
 function M.commit_body(rev, vcs)
     if not rev or not rev:match "^%w+$" then
         return ""

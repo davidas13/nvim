@@ -114,8 +114,8 @@ behavior.
 In the panel, `N` and `P` move to the next and previous page. `]p` and `[p` do
 the same. `n` and `p` move to the next and previous file entry. In `stream`
 mode the winbar shows the loaded row count instead of the page number, and
-reaching the `-- More --` line loads the next chunk. Press `K` on a file or
-folder row to
+scrolling near the top or bottom slides the window by one step. `gg` and `G`
+jump to the first and last commits. Press `K` on a file or folder row to
 show its path relative to the panel root in a floating tooltip. The tooltip
 closes when the cursor moves or the panel loses focus.
 
@@ -185,16 +185,16 @@ opens.
 
 `log_paging` selects how the DiffLog graph panel advances. In `page` mode,
 `N`, `P`, `]p`, and `[p` jump between pages of `page_size` rows. In `stream`
-mode, the panel starts with `log_chunk` commits and appends the next chunk when
-the cursor reaches the `-- More --` line at the bottom. The sentinel is not
-selectable. The panel buffer keeps about the window height plus four rows, so
-older rows are removed and the cursor follows its item. The parent and child
-index is read once per log session and reused by every chunk. `log_chunk` is
-measured in commits, and each commit takes two rows. `N`, `]p`, and
-`:DiffNextPage` append
-one chunk in stream mode. `:DiffGotoPage` also appends one chunk because page
-numbers do not apply to a stream. Both modes render the same graph rows as the
-full history.
+mode, the panel reads an initial block and keeps only a small window in the
+buffer. Scrolling with `j`, `k`, `<C-e>`, or `<C-d>` slides that window from a
+cached block, so rows outside the viewport are removed without changing the
+order of commits. A cache miss reads the next block from the VCS. The parent
+and child index is read once per log session and reused by every block.
+`log_chunk` is measured in commits, and each commit takes two rows. `N`, `]p`,
+and `:DiffNextPage` slide one step down. `P` and `[p` slide one step up, and
+`:DiffPrevPage` does the same. `gg` and `G` jump to the first and last commits.
+`:DiffGotoPage` still slides one step because page numbers do not apply to a
+stream. Both modes render the same graph rows as the full history.
 
 In tree mode, pages that start inside a folder pin that folder chain as real
 lines above the entries in the panel buffer. The header follows the first entry,

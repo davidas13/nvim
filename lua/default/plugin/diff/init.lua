@@ -718,17 +718,23 @@ function M.repo_log()
     local stream_vcs = vcs
     local stream_chunk = math.max(1, config.log_chunk)
     local stream_has_more = false
+    local stream_total_rows = 0
     local stream_children = stream and sources.repo_log_child_index(vcs) or nil
     local graph_entries
     if stream then
-        graph_entries, stream_has_more = sources.repo_log_graph_chunk(
+        stream_total_rows = sources.repo_log_total_rows(vcs)
+        local initial_rows = math.max(200, stream_chunk * 2)
+        graph_entries, stream_has_more = sources.repo_log_rows(
             vcs,
             stream_style,
             config.tree_indent,
             1,
-            stream_chunk,
+            initial_rows,
             stream_children
         )
+        if stream_total_rows > 0 then
+            stream_has_more = #graph_entries < stream_total_rows
+        end
     else
         graph_entries =
             sources.repo_log_graph(vcs, config.tree_style, config.tree_indent)
@@ -856,15 +862,17 @@ function M.repo_log()
             nil,
             panel_opts(splits[1], nil, stream and {
                 stream = true,
+                smooth = true,
                 chunk_size = stream_chunk,
-                viewport_window = true,
+                row_step = 0,
+                total_rows = stream_total_rows,
                 has_more = stream_has_more,
                 fetch_more = function(offset, count)
-                    return sources.repo_log_graph_chunk(
+                    return sources.repo_log_rows(
                         stream_vcs,
                         stream_style,
                         nil,
-                        math.floor((offset - 1) / 2) + 1,
+                        offset,
                         count,
                         stream_children
                     )
@@ -912,6 +920,9 @@ function M.repo_log()
             pane.work_win,
             session.layout == "left" and config.panel_width or 0
         )
+        if graph.ensure_visible then
+            graph.ensure_visible()
+        end
         block_diff_tab(session.tab)
         api.nvim_set_current_win(graph.win)
     end
