@@ -94,6 +94,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+The chunk paging and commit navigation model in `lua/default/plugin/diff/`
+follows vim-flog at https://github.com/rbong/vim-flog. I read the README and
+the upstream Lua files. The chunk mode uses a bounded git log read with
+`max-count` and `skip`, keeps a commit map per rendered row, and restores the
+focused row when paging. I scanned the 92 upstream Lua files for identifiers
+used here and found no matches, so this implementation is separate. The
+upstream repository has no license file and the GitHub license field is empty.
+No copyright notice is present in the README. The record below names the
+source of the behavior, not a code copy.
+
 diffview.nvim (https://github.com/sindrets/diffview.nvim) and
 diffview-plus.nvim (https://github.com/mister-choo/diffview-plus.nvim) are
 GPL-3.0-or-later. The command layout in `lua/default/plugin/diff/` follows
