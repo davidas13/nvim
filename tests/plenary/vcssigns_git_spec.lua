@@ -112,6 +112,18 @@ describe("vcssigns git backend", function()
         )
     end)
 
+    it("should restore a deleted line when reset", function()
+        set_lines(bufnr, { "keep", "a", "keep2", "c", "keep3" })
+
+        local err = git.reset_selection(bufnr, 2, 2)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep", "a", "b", "keep2", "c", "keep3" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        )
+    end)
+
     it("should report an empty selection", function()
         local err = git.stage_selection(bufnr, 1, 1)
 

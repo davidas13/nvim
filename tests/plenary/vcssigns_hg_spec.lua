@@ -72,6 +72,32 @@ describe("vcssigns hg backend", function()
         assert.is.same(lines, vim.fn.readfile(dir .. "/f.txt"))
     end)
 
+    it("should drop an inserted line when reset", function()
+        local lines = { "keep", "a", "inserted", "b", "keep2", "c", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = hg.reset_selection(bufnr, 3, 3)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep", "a", "b", "keep2", "c", "keep3" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        )
+    end)
+
+    it("should restore a deleted line when reset", function()
+        local lines = { "keep", "a", "keep2", "c", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = hg.reset_selection(bufnr, 2, 2)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep", "a", "b", "keep2", "c", "keep3" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        )
+    end)
+
     it("should report an empty selection", function()
         local err = hg.stage_selection(bufnr, 1, 1, "staged")
 
