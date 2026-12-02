@@ -73,7 +73,10 @@ function M.stage_selection(bufnr, top, bot, message)
             error(table.concat(out, "\n"), 0)
         end
     end)
-    vim.fn.writefile(lines, path)
+    local restored, restore_err = pcall(vim.fn.writefile, lines, path)
+    if not restored then
+        return tostring(restore_err)
+    end
     if not ok then
         return tostring(err)
     end

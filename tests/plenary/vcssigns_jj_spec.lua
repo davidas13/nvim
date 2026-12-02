@@ -71,6 +71,59 @@ describe("vcssigns jj backend", function()
         assert.is_nil(parent:find("+B", 1, true))
     end)
 
+    it("should refuse staging when another file changed", function()
+        vim.fn.writefile({ "x", "Y" }, dir .. "/g.txt")
+        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = jj.stage_selection(bufnr, 3, 3, "staged")
+
+        assert.is_true(err ~= nil and err ~= "")
+        assert.is_true(err:find("g.txt", 1, true) ~= nil)
+        local log = table.concat(
+            vim.fn.systemlist { "jj", "-R", dir, "log", "--no-graph" },
+            "\n"
+        )
+        assert.is_nil(log:find("staged", 1, true))
+    end)
+
+    it("should report a failed restore write", function()
+        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+        vim.fn.setfperm(dir .. "/f.txt", "r--r--r--")
+
+        local err = jj.stage_selection(bufnr, 3, 3, "staged")
+
+        vim.fn.setfperm(dir .. "/f.txt", "rw-r--r--")
+        assert.is_true(err ~= nil and err ~= "")
+    end)
+
+    it("should drop an inserted line when reset", function()
+        local lines = { "keep", "a", "inserted", "b", "keep2", "c", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = jj.reset_selection(bufnr, 3, 3)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep", "a", "b", "keep2", "c", "keep3" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        )
+    end)
+
+    it("should restore a deleted line when reset", function()
+        local lines = { "keep", "a", "keep2", "c", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = jj.reset_selection(bufnr, 2, 2)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep", "a", "b", "keep2", "c", "keep3" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        )
+    end)
+
     it("should report an empty selection", function()
         local err = jj.stage_selection(bufnr, 1, 1, "staged")
 

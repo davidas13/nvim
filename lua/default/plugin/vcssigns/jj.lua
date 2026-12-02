@@ -40,6 +40,34 @@ local function parent_lines(root, path)
     return lines
 end
 
+--- jj commit takes no pathspec, so a commit finalizes every changed file in
+--- the working copy. Staging one buffer must not sweep edits made in other
+--- files into the parent change.
+--- @param root string
+--- @param path string
+--- @return string[]? others Paths changed next to {path}
+local function other_changed(root, path)
+    local out = vim.fn.systemlist {
+        "jj",
+        "-R",
+        root,
+        "diff",
+        "--color=never",
+        "--git",
+        "-r",
+        "@",
+    }
+    local relpath = vim.fs.relpath(root, path)
+    local others = {}
+    for _, line in ipairs(out) do
+        local changed = line:match "^diff %-%-git a/(.+) b/"
+        if changed and changed ~= relpath then
+            others[#others + 1] = changed
+        end
+    end
+    return others
+end
+
 --- Stage the selected lines of {bufnr} into a new jj change.
 --- @param bufnr integer
 --- @param top integer
@@ -50,6 +78,13 @@ function M.stage_selection(bufnr, top, bot, message)
     local root, path = locate(bufnr)
     if not root then
         return "buffer is not in a jj repo"
+    end
+
+    local others = other_changed(root, path)
+    if #others > 0 then
+        return "jj working copy also changes "
+            .. table.concat(others, ", ")
+            .. ". Commit those first"
     end
 
     local base = parent_lines(root, path)
@@ -79,7 +114,10 @@ function M.stage_selection(bufnr, top, bot, message)
             error(table.concat(out, "\n"), 0)
         end
     end)
-    vim.fn.writefile(lines, path)
+    local restored, restore_err = pcall(vim.fn.writefile, lines, path)
+    if not restored then
+        return tostring(restore_err)
+    end
     if not ok then
         return tostring(err)
     end
