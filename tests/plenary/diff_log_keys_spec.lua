@@ -9,15 +9,48 @@ describe("diff log stream keys", function()
     local original_commit_files
     local commit_files_calls
 
-    local function run(args)
-        local result = vim.system(args, { cwd = repo, text = true }):wait()
-        assert.are.equal(0, result.code, vim.inspect(result.stderr))
-    end
-
     local function write(path, text)
         local handle = assert(io.open(path, "w"))
         handle:write(text)
         handle:close()
+    end
+
+    -- Build a repo with count commits in one process. Spawning git per
+    -- commit is slow enough to trip the plenary timeout.
+    local function build_repo(path, count)
+        vim.fn.mkdir(path, "p")
+        local parts = {}
+        for index = 1, count do
+            local message = "commit " .. index
+            local content = "revision " .. index .. "\n"
+            local lines = {
+                "commit refs/heads/main",
+                "mark :" .. index,
+                "committer Test <t@example.com> 1700000"
+                    .. (300 + index)
+                    .. " +0000",
+                "data " .. #message,
+                message,
+            }
+            if index > 1 then
+                table.insert(lines, "from :" .. index - 1)
+            end
+            table.insert(lines, "M 100644 inline file.txt")
+            table.insert(lines, "data " .. #content)
+            table.insert(lines, content)
+            table.insert(lines, "")
+            table.insert(parts, table.concat(lines, "\n"))
+        end
+        local stream_path = vim.fn.tempname()
+        write(stream_path, table.concat(parts, "\n"))
+        local result = vim.system({
+            "bash",
+            "-c",
+            "git init -q && git fast-import --quiet < "
+                .. vim.fn.shellescape(stream_path),
+        }, { cwd = path, text = true }):wait()
+        vim.fn.delete(stream_path)
+        assert.are.equal(0, result.code, vim.inspect(result.stderr))
     end
 
     local function press_in(panel, keys)
@@ -53,23 +86,7 @@ describe("diff log stream keys", function()
     before_each(function()
         original_cwd = vim.fn.getcwd()
         repo = vim.fn.tempname()
-        vim.fn.mkdir(repo, "p")
-        write(repo .. "/file.txt", "one\n")
-        run { "git", "-C", repo, "init", "-q", "-b", "main" }
-        run { "git", "-C", repo, "config", "user.email", "t@example.com" }
-        run { "git", "-C", repo, "config", "user.name", "Test" }
-        for index = 1, 30 do
-            write(repo .. "/file.txt", "revision " .. index .. "\n")
-            run { "git", "-C", repo, "add", "." }
-            run {
-                "git",
-                "-C",
-                repo,
-                "commit",
-                "-qm",
-                "commit " .. index,
-            }
-        end
+        build_repo(repo, 30)
         vim.cmd.cd(repo)
         original_commit_files = sources.commit_files
         commit_files_calls = 0
