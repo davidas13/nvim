@@ -1,0 +1,111 @@
+-- Mercurial backend for vcssigns. hg has no index, so staging means making a
+-- commit that holds only the selected lines and leaving the rest in the
+-- working copy.
+
+local hunks = require "default.plugin.vcssigns.hunks"
+
+local M = {}
+
+--- @param args string[]
+--- @return boolean ok
+--- @return string[] output
+local function run(args)
+    local out = vim.fn.systemlist(args)
+    return vim.v.shell_error == 0, out
+end
+
+--- @param bufnr integer
+--- @return string? root
+--- @return string? path
+local function locate(bufnr)
+    local path = vim.api.nvim_buf_get_name(bufnr)
+    if path == "" then
+        return
+    end
+    local root = vim.fs.root(vim.fs.dirname(path), { ".hg" })
+    if not root then
+        return
+    end
+    return root, path
+end
+
+--- @param root string
+--- @param path string
+--- @return string[]?
+local function parent_lines(root, path)
+    local ok, lines = run { "hg", "-R", root, "cat", "-r", ".", path }
+    if not ok then
+        return
+    end
+    return lines
+end
+
+--- Stage the selected lines of {bufnr} into a new hg commit.
+--- @param bufnr integer
+--- @param top integer
+--- @param bot integer
+--- @param message string hg rejects an empty description
+--- @return string? err
+function M.stage_selection(bufnr, top, bot, message)
+    local root, path = locate(bufnr)
+    if not root then
+        return "buffer is not in an hg repo"
+    end
+
+    local base = parent_lines(root, path)
+    if not base then
+        return "cannot read the parent content"
+    end
+
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local selected = hunks.partial(hunks.diff(base, lines), top, bot)
+    if not selected then
+        return "no change in the selected range"
+    end
+    hunks.fill(selected, base, lines, top, bot)
+    local staged = hunks.apply(base, selected)
+
+    local ok, err = pcall(function()
+        vim.fn.writefile(staged, path)
+        local done, out =
+            run { "hg", "-R", root, "commit", "-m", message, path }
+        if not done then
+            error(table.concat(out, "\n"), 0)
+        end
+    end)
+    vim.fn.writefile(lines, path)
+    if not ok then
+        return tostring(err)
+    end
+end
+
+--- Put the parent version of the selected lines back into the buffer and
+--- working copy.
+--- @param bufnr integer
+--- @param top integer
+--- @param bot integer
+--- @return string? err
+function M.reset_selection(bufnr, top, bot)
+    local root, path = locate(bufnr)
+    if not root then
+        return "buffer is not in an hg repo"
+    end
+
+    local base = parent_lines(root, path)
+    if not base then
+        return "cannot read the parent content"
+    end
+
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local selected = hunks.partial(hunks.diff(base, lines), top, bot)
+    if not selected then
+        return "no change in the selected range"
+    end
+    hunks.fill(selected, base, lines, top, bot)
+
+    local updated = hunks.apply(lines, selected, true)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, updated)
+    vim.fn.writefile(updated, path)
+end
+
+return M

@@ -1,0 +1,80 @@
+local hg = require "default.plugin.vcssigns.hg"
+
+local function system(args)
+    local out = vim.fn.system(args)
+    assert.are.equal(0, vim.v.shell_error, out)
+    return out
+end
+
+local function scratch(lines)
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    vim.fn.setenv("HGUSER", "t")
+    vim.fn.setenv("HGEDITOR", "true")
+    system { "hg", "init", dir }
+    vim.fn.writefile(lines, dir .. "/f.txt")
+    system { "hg", "-R", dir, "add", dir .. "/f.txt" }
+    system { "hg", "-R", dir, "commit", "-m", "init" }
+    vim.cmd("noautocmd edit! " .. dir .. "/f.txt")
+    return dir, vim.api.nvim_get_current_buf()
+end
+
+local function worktree_diff(dir)
+    local out = vim.fn.systemlist { "hg", "-R", dir, "diff" }
+    return table.concat(out, "\n")
+end
+
+describe("vcssigns hg backend", function()
+    local dir, bufnr
+
+    before_each(function()
+        dir, bufnr = scratch { "keep", "a", "b", "keep2", "c", "keep3" }
+    end)
+
+    after_each(function()
+        vim.cmd "noautocmd enew"
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+        vim.fn.delete(dir, "rf")
+    end)
+
+    it("should commit only the selected lines", function()
+        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = hg.stage_selection(bufnr, 3, 3, "staged")
+
+        assert.is_nil(err)
+        local desc = vim.fn.systemlist {
+            "hg",
+            "-R",
+            dir,
+            "log",
+            "-r",
+            "tip",
+            "-T",
+            "{desc}",
+        }
+        assert.are.same({ "staged" }, desc)
+        local diff = worktree_diff(dir)
+        assert.is_true(diff:find("+A", 1, true) ~= nil)
+        assert.is_true(diff:find("+C", 1, true) ~= nil)
+        assert.is_nil(diff:find("+B", 1, true))
+        assert.is.same(lines, vim.fn.readfile(dir .. "/f.txt"))
+    end)
+
+    it("should restore the buffer when hg rejects an empty message", function()
+        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = hg.stage_selection(bufnr, 3, 3, "")
+
+        assert.is_true(err ~= nil and err ~= "")
+        assert.is.same(lines, vim.fn.readfile(dir .. "/f.txt"))
+    end)
+
+    it("should report an empty selection", function()
+        local err = hg.stage_selection(bufnr, 1, 1, "staged")
+
+        assert.are.equal("no change in the selected range", err)
+    end)
+end)
