@@ -1071,13 +1071,6 @@ function M.create(entries, on_select, on_cycle, opts)
     end
 
     panel.ensure_visible = ensure_visible
-    panel.current_commit_index = function()
-        if not api.nvim_win_is_valid(win) then
-            return nil
-        end
-        local row = api.nvim_win_get_cursor(win)[1]
-        return panel.line_commits[item_row(row)]
-    end
     panel.go_bottom = go_bottom
     panel.go_top = go_top
 

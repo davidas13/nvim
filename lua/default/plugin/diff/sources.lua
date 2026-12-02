@@ -485,6 +485,17 @@ function M.build_child_index(root, vcs, rel)
     return map
 end
 
+local function assign_commit_indexes(entries, first)
+    local commit_counter = 0
+    for _, entry in ipairs(entries) do
+        if entry.row_role == "metadata" then
+            commit_counter = commit_counter + 1
+        end
+        entry.commit_index = first + commit_counter - 1
+    end
+    return entries
+end
+
 local function entries_from_commits(
     commits,
     root,
@@ -507,15 +518,10 @@ local function entries_from_commits(
     for index = from, math.min(to, #rows) do
         table.insert(selected, rows[index])
     end
-    local entries = entries_from_graph(selected, file, rel, style)
-    local commit_counter = 0
-    for _, entry in ipairs(entries) do
-        if entry.row_role == "metadata" then
-            commit_counter = commit_counter + 1
-        end
-        entry.commit_index = (first or 1) + commit_counter - 1
-    end
-    return entries
+    return assign_commit_indexes(
+        entries_from_graph(selected, file, rel, style),
+        first or 1
+    )
 end
 
 local function graph_entries(
@@ -532,16 +538,15 @@ local function graph_entries(
     if not limit then
         local reader = ({ git = raw_git, hg = raw_hg, jj = raw_jj })[vcs]
             or raw_git
-        local rows = graph_module.render(reader(root, rel), style)
-        local entries = entries_from_graph(rows, file, rel, style)
-        local commit_counter = 0
-        for _, entry in ipairs(entries) do
-            if entry.row_role == "metadata" then
-                commit_counter = commit_counter + 1
-            end
-            entry.commit_index = commit_counter
-        end
-        return entries
+        return assign_commit_indexes(
+            entries_from_graph(
+                graph_module.render(reader(root, rel), style),
+                file,
+                rel,
+                style
+            ),
+            1
+        )
     end
 
     local first = offset or 1
