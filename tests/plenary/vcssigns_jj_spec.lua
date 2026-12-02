@@ -1,0 +1,79 @@
+local jj = require "default.plugin.vcssigns.jj"
+
+local function system(args)
+    local out = vim.fn.system(args)
+    assert.are.equal(0, vim.v.shell_error, out)
+    return out
+end
+
+local function scratch(lines)
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    vim.fn.setenv("JJ_USER", "t")
+    vim.fn.setenv("JJ_EMAIL", "t@t")
+    vim.fn.setenv("JJ_EDITOR", "true")
+    system { "jj", "init", "--git", dir }
+    vim.fn.writefile(lines, dir .. "/f.txt")
+    system { "jj", "-R", dir, "commit", "-m", "init" }
+    vim.cmd("noautocmd edit! " .. dir .. "/f.txt")
+    return dir, vim.api.nvim_get_current_buf()
+end
+
+local function diff(dir, revision)
+    local out = vim.fn.systemlist {
+        "jj",
+        "-R",
+        dir,
+        "diff",
+        "--color=never",
+        "--git",
+        "-r",
+        revision,
+    }
+    return table.concat(out, "\n")
+end
+
+describe("vcssigns jj backend", function()
+    local dir, bufnr
+
+    before_each(function()
+        dir, bufnr = scratch { "keep", "a", "b", "keep2", "c", "keep3" }
+    end)
+
+    after_each(function()
+        vim.cmd "noautocmd enew"
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+        vim.fn.delete(dir, "rf")
+    end)
+
+    it("should put only the selected lines in the working copy", function()
+        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = jj.stage_selection(bufnr, 3, 3, "staged")
+
+        assert.is_nil(err)
+        local current = diff(dir, "@")
+        assert.is_true(current:find("+B", 1, true) ~= nil)
+        assert.is_nil(current:find("+A", 1, true))
+        assert.is.same(lines, vim.fn.readfile(dir .. "/f.txt"))
+    end)
+
+    it("should leave the unselected lines in the parent", function()
+        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = jj.stage_selection(bufnr, 3, 3, "staged")
+
+        assert.is_nil(err)
+        local parent = diff(dir, "@-")
+        assert.is_true(parent:find("+A", 1, true) ~= nil)
+        assert.is_nil(parent:find("+B", 1, true))
+    end)
+
+    it("should report an empty selection", function()
+        local err = jj.stage_selection(bufnr, 1, 1, "staged")
+
+        assert.are.equal("no change in the selected range", err)
+    end)
+end)
