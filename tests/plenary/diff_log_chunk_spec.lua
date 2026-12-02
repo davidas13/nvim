@@ -117,4 +117,18 @@ describe("diff log chunk paging", function()
         assert_labels(panels[1], 17, "repeated chunk paging")
         assert_commit_indexes(panels[1], 17, "repeated chunk paging")
     end)
+
+    it("should reload the first bounded chunk on refresh", function()
+        panels[1].set_page(2)
+        assert_labels(panels[1], 9, "before refresh")
+        vim.api.nvim_set_current_win(panels[1].win)
+        diff.refresh()
+        assert.are.equal(
+            8,
+            #buffer_lines(panels[1]),
+            "expected four commits as buffer rows after refresh"
+        )
+        assert_labels(panels[1], 1, "after refresh")
+        assert_commit_indexes(panels[1], 1, "after refresh")
+    end)
 end)
