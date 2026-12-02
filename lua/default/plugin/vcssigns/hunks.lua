@@ -162,13 +162,12 @@ end
 --- accumulated offset moves insertions to the wrong line under git apply.
 --- @param relpath string
 --- @param hunks Vcssigns.Hunk[]
---- @param mode_bits? string Default 100644
 --- @param invert? boolean Swap the two sides
 --- @return string[]
-function M.patch(relpath, hunks, mode_bits, invert)
+function M.patch(relpath, hunks, invert)
     local lines = {
         ("diff --git a/%s b/%s"):format(relpath, relpath),
-        ("index 000000..000000 %s"):format(mode_bits or "100644"),
+        "index 000000..000000 100644",
         ("--- a/%s"):format(relpath),
         ("+++ b/%s"):format(relpath),
     }

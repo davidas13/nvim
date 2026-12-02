@@ -209,10 +209,7 @@ describe("vcssigns hunk engine", function()
                     .. "+++ b/f.txt\n"
                     .. "@@ -2,1 +1,0 @@\n"
                     .. "-mid",
-                table.concat(
-                    hunks.patch("f.txt", { found[1] }, nil, true),
-                    "\n"
-                )
+                table.concat(hunks.patch("f.txt", { found[1] }, true), "\n")
             )
         end)
     end)
