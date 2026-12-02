@@ -195,7 +195,7 @@ local function apply_project_config()
     local chunk, err = load(content, path)
     if not chunk then
         vim.notify("Diff: " .. tostring(err), vim.log.levels.WARN)
-        return
+        return snapshot
     end
     _G.Diff = M
     local ok, run_err = pcall(chunk)
@@ -719,7 +719,8 @@ function M.repo_log()
         config = config_snapshot
         return
     end
-    sources.set_log_order(config.log_order)
+    local session_log_order = config.log_order
+    sources.set_log_order(session_log_order)
     local stream = config.log_paging == "stream"
     local chunk_mode = config.log_paging == "chunk"
     local stream_style = config.tree_style
@@ -781,6 +782,7 @@ function M.repo_log()
     local chunk_start = 1
 
     local function refresh_graph_chunk(offset)
+        sources.set_log_order(session_log_order)
         local start = math.max(1, offset)
         local entries, has_more = sources.repo_log_graph_chunk(
             stream_vcs,
@@ -936,41 +938,37 @@ function M.repo_log()
                 end)
             end,
             nil,
-            panel_opts(
-                splits[1],
-                nil,
-                stream
-                        and {
-                            stream = true,
-                            smooth = true,
-                            chunk_size = stream_chunk,
-                            row_step = 0,
-                            total_rows = stream_total_rows,
-                            has_more = stream_has_more,
-                            fetch_more = function(offset, count)
-                                return sources.repo_log_rows(
-                                    stream_vcs,
-                                    stream_style,
-                                    nil,
-                                    offset,
-                                    count,
-                                    stream_children
-                                )
-                            end,
-                            prefetch = function(offset, count, on_done)
-                                sources.prefetch_repo_log_rows(
-                                    stream_vcs,
-                                    stream_style,
-                                    nil,
-                                    offset,
-                                    count,
-                                    stream_children,
-                                    on_done
-                                )
-                            end,
-                        }
-                    or (chunk_mode and { chunk = true, page_size = 0 } or nil)
-            )
+            panel_opts(splits[1], nil, stream and {
+                stream = true,
+                smooth = true,
+                chunk_size = stream_chunk,
+                row_step = 0,
+                total_rows = stream_total_rows,
+                has_more = stream_has_more,
+                fetch_more = function(offset, count)
+                    sources.set_log_order(session_log_order)
+                    return sources.repo_log_rows(
+                        stream_vcs,
+                        stream_style,
+                        nil,
+                        offset,
+                        count,
+                        stream_children
+                    )
+                end,
+                prefetch = function(offset, count, on_done)
+                    sources.set_log_order(session_log_order)
+                    sources.prefetch_repo_log_rows(
+                        stream_vcs,
+                        stream_style,
+                        nil,
+                        offset,
+                        count,
+                        stream_children,
+                        on_done
+                    )
+                end,
+            } or (chunk_mode and { page_size = 0 } or nil))
         )
         session.panels[1] = graph
         if chunk_mode then
@@ -1062,6 +1060,7 @@ function M.repo_log()
     end
 
     session.refresh_panel = function()
+        sources.set_log_order(session_log_order)
         if stream then
             local entries, more = sources.repo_log_graph_chunk(
                 stream_vcs,
@@ -1074,6 +1073,8 @@ function M.repo_log()
             if session.panels[1] then
                 session.panels[1].refresh(entries, more)
             end
+        elseif chunk_mode then
+            refresh_graph_chunk(1)
         else
             graph_entries = sources.repo_log_graph(
                 vcs,
