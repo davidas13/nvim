@@ -1,0 +1,134 @@
+local git = require "default.plugin.vcssigns.git"
+
+local function system(args)
+    local out = vim.fn.system(args)
+    assert.are.equal(0, vim.v.shell_error, out)
+    return out
+end
+
+local function scratch(lines, dos)
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    system { "git", "init", "-q", dir }
+    vim.fn.writefile(lines, dir .. "/f.txt")
+    system { "git", "-C", dir, "add", "f.txt" }
+    system {
+        "git",
+        "-C",
+        dir,
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-qm",
+        "init",
+    }
+    vim.cmd("noautocmd edit! " .. dir .. "/f.txt")
+    local bufnr = vim.api.nvim_get_current_buf()
+    if dos then
+        vim.bo[bufnr].fileformat = "dos"
+    end
+    return dir, bufnr
+end
+
+local function set_lines(bufnr, lines)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+end
+
+local function index(dir)
+    return vim.fn.systemlist { "git", "-C", dir, "show", ":f.txt" }
+end
+
+describe("vcssigns git backend", function()
+    local dir, bufnr
+
+    before_each(function()
+        dir, bufnr = scratch { "keep", "a", "b", "keep2", "c", "keep3" }
+    end)
+
+    after_each(function()
+        vim.cmd "noautocmd enew"
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+        vim.fn.delete(dir, "rf")
+    end)
+
+    it("should stage only the selected line into the index", function()
+        set_lines(bufnr, { "keep", "A", "B", "keep2", "C", "keep3" })
+
+        local err = git.stage_selection(bufnr, 3, 3)
+
+        assert.is_nil(err)
+        assert.are.same({ "keep", "a", "B", "keep2", "c", "keep3" }, index(dir))
+    end)
+
+    it("should stage an inserted line at the selected position", function()
+        set_lines(bufnr, { "keep", "a", "new", "b", "keep2", "c", "keep3" })
+
+        local err = git.stage_selection(bufnr, 3, 3)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep", "a", "new", "b", "keep2", "c", "keep3" },
+            index(dir)
+        )
+    end)
+
+    it("should stage a deletion when the range touches its anchor", function()
+        set_lines(bufnr, { "keep", "a", "keep2", "c", "keep3" })
+
+        local err = git.stage_selection(bufnr, 2, 2)
+
+        assert.is_nil(err)
+        assert.are.same({ "keep", "a", "keep2", "c", "keep3" }, index(dir))
+    end)
+
+    it("should restore only the selected lines in the buffer", function()
+        local original = { "keep", "a", "b", "keep2", "c", "keep3" }
+        set_lines(bufnr, { "keep", "A", "B", "keep2", "C", "keep3" })
+
+        local err = git.reset_selection(bufnr, 3, 3)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep", "A", "b", "keep2", "C", "keep3" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        )
+        assert.are.same(original, index(dir))
+    end)
+
+    it("should report an empty selection", function()
+        local err = git.stage_selection(bufnr, 1, 1)
+
+        assert.are.equal("no change in the selected range", err)
+    end)
+end)
+
+describe("vcssigns git backend with CRLF", function()
+    local dir, bufnr
+
+    before_each(function()
+        dir, bufnr = scratch(
+            { "keep\r", "a\r", "b\r", "keep2\r", "c\r", "keep3\r" },
+            true
+        )
+    end)
+
+    after_each(function()
+        vim.cmd "noautocmd enew"
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+        vim.fn.delete(dir, "rf")
+    end)
+
+    it("should keep one CR per line in the index", function()
+        set_lines(bufnr, { "keep", "a", "B", "keep2", "c", "keep3" })
+
+        local err = git.stage_selection(bufnr, 3, 3)
+
+        assert.is_nil(err)
+        assert.are.same(
+            { "keep\r", "a\r", "B\r", "keep2\r", "c\r", "keep3\r" },
+            index(dir)
+        )
+    end)
+end)
