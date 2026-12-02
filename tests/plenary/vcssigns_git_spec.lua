@@ -1,8 +1,22 @@
 local git = require "default.plugin.vcssigns.git"
 
 local function system(args)
-    local out = vim.fn.system(args)
-    assert.are.equal(0, vim.v.shell_error, out)
+    local result = vim.system(args, { text = true }):wait()
+    assert.are.equal(0, result.code, result.stderr)
+end
+
+-- The stored bytes carry the CR of a CRLF file, so the read skips the
+-- text translation that would drop it.
+local function index(dir)
+    local result = vim.system(
+        { "git", "-C", dir, "show", ":f.txt" },
+        { text = false }
+    )
+        :wait()
+    local out = vim.split(result.stdout or "", "\n")
+    if out[#out] == "" then
+        table.remove(out)
+    end
     return out
 end
 
@@ -34,10 +48,6 @@ end
 
 local function set_lines(bufnr, lines)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
-end
-
-local function index(dir)
-    return vim.fn.systemlist { "git", "-C", dir, "show", ":f.txt" }
 end
 
 describe("vcssigns git backend", function()

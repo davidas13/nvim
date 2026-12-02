@@ -1,8 +1,20 @@
 local hg = require "default.plugin.vcssigns.hg"
 
 local function system(args)
-    local out = vim.fn.system(args)
-    assert.are.equal(0, vim.v.shell_error, out)
+    local result = vim.system(args, { text = true }):wait()
+    assert.are.equal(0, result.code, result.stderr)
+end
+
+local function command(args)
+    local result = vim.system(args, { text = true }):wait()
+    return result.stdout or ""
+end
+
+local function lines_of(args)
+    local out = vim.split(command(args), "\n")
+    if out[#out] == "" then
+        table.remove(out)
+    end
     return out
 end
 
@@ -20,8 +32,7 @@ local function scratch(lines)
 end
 
 local function worktree_diff(dir)
-    local out = vim.fn.systemlist { "hg", "-R", dir, "diff" }
-    return table.concat(out, "\n")
+    return command { "hg", "-R", dir, "diff" }
 end
 
 describe("vcssigns hg backend", function()
@@ -44,17 +55,9 @@ describe("vcssigns hg backend", function()
         local err = hg.stage_selection(bufnr, 3, 3, "staged")
 
         assert.is_nil(err)
-        local desc = vim.fn.systemlist {
-            "hg",
-            "-R",
-            dir,
-            "log",
-            "-r",
-            "tip",
-            "-T",
-            "{desc}",
-        }
-        assert.are.same({ "staged" }, desc)
+        local desc =
+            lines_of { "hg", "-R", dir, "log", "-r", "tip", "-T", "{desc}" }
+        assert.are.same({ "staged" }, desc, "tip description")
         local diff = worktree_diff(dir)
         assert.is_true(diff:find("+A", 1, true) ~= nil)
         assert.is_true(diff:find("+C", 1, true) ~= nil)

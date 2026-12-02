@@ -8,10 +8,21 @@ local M = {}
 
 --- @param args string[]
 --- @return boolean ok
---- @return string[] output
+--- @return string[] output Error lines when the command fails
 local function run(args)
-    local out = vim.fn.systemlist(args)
-    return vim.v.shell_error == 0, out
+    local result = vim.system(args, { text = true }):wait()
+    local out = vim.split(result.stdout or "", "\n")
+    if out[#out] == "" then
+        table.remove(out)
+    end
+    if result.code == 0 then
+        return true, out
+    end
+    local err = vim.split(result.stderr or "", "\n", { trimempty = true })
+    if #err > 0 then
+        return false, err
+    end
+    return false, out
 end
 
 --- @param bufnr integer
@@ -47,16 +58,14 @@ end
 --- @param path string
 --- @return string[]? others Paths changed next to {path}
 local function other_changed(root, path)
-    local out = vim.fn.systemlist {
-        "jj",
-        "-R",
-        root,
-        "diff",
-        "--color=never",
-        "--git",
-        "-r",
-        "@",
-    }
+    local result = vim.system(
+        { "jj", "-R", root, "diff", "--color=never", "--git", "-r", "@" },
+        { text = true }
+    ):wait()
+    local out = vim.split(result.stdout or "", "\n")
+    if out[#out] == "" then
+        table.remove(out)
+    end
     local relpath = vim.fs.relpath(root, path)
     local others = {}
     for _, line in ipairs(out) do

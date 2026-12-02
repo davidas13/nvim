@@ -1,9 +1,13 @@
 local jj = require "default.plugin.vcssigns.jj"
 
 local function system(args)
-    local out = vim.fn.system(args)
-    assert.are.equal(0, vim.v.shell_error, out)
-    return out
+    local result = vim.system(args, { text = true }):wait()
+    assert.are.equal(0, result.code, result.stderr)
+end
+
+local function command(args)
+    local result = vim.system(args, { text = true }):wait()
+    return result.stdout or ""
 end
 
 local function scratch(lines)
@@ -20,7 +24,7 @@ local function scratch(lines)
 end
 
 local function diff(dir, revision)
-    local out = vim.fn.systemlist {
+    return command {
         "jj",
         "-R",
         dir,
@@ -30,7 +34,6 @@ local function diff(dir, revision)
         "-r",
         revision,
     }
-    return table.concat(out, "\n")
 end
 
 describe("vcssigns jj backend", function()
@@ -80,10 +83,7 @@ describe("vcssigns jj backend", function()
 
         assert.is_true(err ~= nil and err ~= "")
         assert.is_true(err:find("g.txt", 1, true) ~= nil)
-        local log = table.concat(
-            vim.fn.systemlist { "jj", "-R", dir, "log", "--no-graph" },
-            "\n"
-        )
+        local log = command { "jj", "-R", dir, "log", "--no-graph" }
         assert.is_nil(log:find("staged", 1, true))
     end)
 

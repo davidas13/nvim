@@ -8,10 +8,21 @@ local M = {}
 
 --- @param args string[]
 --- @return boolean ok
---- @return string[] output
+--- @return string[] output Error lines when the command fails
 local function run(args)
-    local out = vim.fn.systemlist(args)
-    return vim.v.shell_error == 0, out
+    local result = vim.system(args, { text = true }):wait()
+    local out = vim.split(result.stdout or "", "\n")
+    if out[#out] == "" then
+        table.remove(out)
+    end
+    if result.code == 0 then
+        return true, out
+    end
+    local err = vim.split(result.stderr or "", "\n", { trimempty = true })
+    if #err > 0 then
+        return false, err
+    end
+    return false, out
 end
 
 --- @param bufnr integer
