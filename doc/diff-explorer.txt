@@ -160,10 +160,12 @@ that project only.
 	profiles		table of before and after specs
 	listing_style		"list" or "tree"
 	tree_style		"unicode" or "ascii"
-	tree_indent		{ branch = 2, vertical = 3 }
+	tree_indent		{ branch = 1, vertical = 2 }
 	page_size		100
-	log_paging		"page" or "stream"
+	log_paging		"page", "stream", or "chunk"
 	log_chunk		200
+	log_max_count	5000
+	log_order		"date" or "topo"
 	panel_width		40
 	panel_height	5
 	tab_title		"Diff"
@@ -183,7 +185,8 @@ Set `page_size` to 0 to show every entry again. Pagination keeps only one page
 in the panel buffer. Directory scanning still walks every file before the view
 opens.
 
-`log_paging` selects how the DiffLog graph panel advances. In `page` mode,
+`log_paging` selects how the DiffLog graph panel advances. The default is
+`stream`. In `page` mode,
 `N`, `P`, `]p`, and `[p` jump between pages of `page_size` rows. In `stream`
 mode, the panel reads an initial block and keeps only a small window in the
 buffer. Scrolling with `j`, `k`, `<C-e>`, or `<C-d>` slides that window from a
@@ -195,8 +198,17 @@ and `:DiffNextPage` slide one step down. `P` and `[p` slide one step up, and
 `:DiffPrevPage` does the same. `gg` and `G` jump to the first and last commits.
 `:DiffGotoPage` still slides one step because page numbers do not apply to a
 stream. The file panel and diff preview are refreshed after the cursor settles,
-so rapid scrolling does not read every commit. Both modes render the same graph
+so rapid scrolling does not read every commit. All modes render the same graph
 rows as the full history.
+
+In `chunk` mode, the panel holds `log_max_count` commits at a time. `N`, `]p`,
+and `:DiffNextPage` load the next block. `P`, `[p`, and `:DiffPrevPage` load the
+previous block. `:DiffRefresh` reloads the first block. The commit index on
+each row stays aligned with the full history as blocks move.
+
+`log_order` selects the order of git log reads. The default `date` keeps the
+graph identical to gitgraph.nvim. Set it to `topo` to opt into topological order.
+This option only affects git repositories.
 
 In tree mode, pages that start inside a folder pin that folder chain as real
 lines above the entries in the panel buffer. The header follows the first entry,
