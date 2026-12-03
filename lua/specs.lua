@@ -89,14 +89,6 @@ local M = {
         src = "https://github.com/lewis6991/gitsigns.nvim",
         version = "v2.1.0",
     },
-    ["hgsigns.nvim"] = {
-        src = "https://github.com/cavanaug/hgsigns.nvim",
-        tag = "v2.1.0-hg.1",
-    },
-    ["jjsigns.nvim"] = {
-        src = "https://github.com/evanphx/jjsigns.nvim",
-        tag = "main",
-    },
     ["glslView-nvim"] = {
         src = "https://github.com/timtro/glslView-nvim",
     },
