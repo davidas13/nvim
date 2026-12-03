@@ -106,6 +106,39 @@ function M.stage_selection(bufnr, top, bot, message)
     end
 end
 
+--- @param bufnr integer
+--- @param message string
+--- @return string? err
+function M.stage_buffer(bufnr, message)
+    local root, path = locate(bufnr)
+    if not root then
+        return "buffer is not in an hg repo"
+    end
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    vim.fn.writefile(crlf.add(lines, dos), path)
+    local done, out = run { "hg", "-R", root, "commit", "-m", message, path }
+    if not done then
+        return table.concat(out, "\n")
+    end
+end
+
+--- @param bufnr integer
+--- @return string? err
+function M.reset_buffer(bufnr)
+    local root, path = locate(bufnr)
+    if not root then
+        return "buffer is not in an hg repo"
+    end
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local base = parent_lines(root, path, dos)
+    if not base then
+        return "cannot read the parent content"
+    end
+    vim.fn.writefile(crlf.add(base, dos), path)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, base)
+end
+
 --- Put the parent version of the selected lines back into the buffer and
 --- working copy.
 --- @param bufnr integer

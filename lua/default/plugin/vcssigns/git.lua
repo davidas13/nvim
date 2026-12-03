@@ -1,6 +1,7 @@
 -- Git backend for vcssigns. The base of a staged range is the index, not
 -- HEAD: an earlier partial stage already moved some buffer lines into it.
 
+local crlf = require "default.plugin.vcssigns.crlf"
 local hunks = require "default.plugin.vcssigns.hunks"
 local process = require "default.plugin.vcssigns.process"
 
@@ -123,6 +124,39 @@ function M.stage_selection(bufnr, top, bot)
     if not ok then
         return table.concat(out, "\n")
     end
+end
+
+--- @param bufnr integer
+--- @return string? err
+function M.stage_buffer(bufnr)
+    local root, relpath = locate(bufnr)
+    if not root or not relpath then
+        return "buffer is not a tracked git file"
+    end
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    vim.fn.writefile(crlf.add(lines, dos), vim.api.nvim_buf_get_name(bufnr))
+    local ok, out = run { "git", "-C", root, "add", "--", relpath }
+    if not ok then
+        return table.concat(out, "\n")
+    end
+end
+
+--- @param bufnr integer
+--- @return string? err
+function M.reset_buffer(bufnr)
+    local root, relpath = locate(bufnr)
+    if not root or not relpath then
+        return "buffer is not a tracked git file"
+    end
+    local ok, out = run { "git", "-C", root, "restore", "--", relpath }
+    if not ok then
+        return table.concat(out, "\n")
+    end
+    local path = vim.api.nvim_buf_get_name(bufnr)
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local restored = crlf.strip(vim.fn.readfile(path), dos)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, restored)
 end
 
 --- Put the base version of the selected lines back into the buffer.

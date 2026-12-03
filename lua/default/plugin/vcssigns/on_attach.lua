@@ -2,6 +2,7 @@
 
 local nav = require "default.plugin.vcssigns.nav"
 local preview = require "default.plugin.vcssigns.preview"
+local signs = require "default.plugin.vcssigns.signs"
 
 return function(bufnr, name, backend)
     local function map(mode, lhs, rhs, desc)
@@ -26,6 +27,7 @@ return function(bufnr, name, backend)
                 message = answer
             end
             report(backend.stage_selection(bufnr, top, bot, message))
+            signs.schedule(bufnr, backend)
         end
     end
 
@@ -33,6 +35,7 @@ return function(bufnr, name, backend)
         return function()
             local top, bot = range()
             report(backend.reset_selection(bufnr, top, bot))
+            signs.schedule(bufnr, backend)
         end
     end
 
@@ -71,6 +74,28 @@ return function(bufnr, name, backend)
     map("v", "<leader>ghs", stage(visual), "Stage Hunk")
     map("n", "<leader>ghr", reset(cursor), "Reset Hunk")
     map("v", "<leader>ghr", reset(visual), "Reset Hunk")
+
+    local function stage_all()
+        return function()
+            local message
+            if name ~= "git" then
+                local answer = vim.ui.input { prompt = "Commit message: " }
+                if answer == nil or (name == "hg" and answer == "") then
+                    return
+                end
+                message = answer
+            end
+            report(backend.stage_buffer(bufnr, message))
+            signs.schedule(bufnr, backend)
+        end
+    end
+
+    map("n", "<leader>ghS", stage_all(), "Stage Buffer")
+    map("n", "<leader>ghR", function()
+        report(backend.reset_buffer(bufnr))
+        signs.schedule(bufnr, backend)
+    end, "Reset Buffer")
+
     map("n", "<leader>gh<space>", function()
         vim.cmd "VcsSigns refresh"
     end, "Refresh Buffer")

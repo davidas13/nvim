@@ -14,14 +14,6 @@ return function(bufnr)
 
     -- Actions. Stage, reset, and refresh of a hunk range live in vcssigns so
     -- the same keys work in git, hg, and jj buffers.
-    map("n", "<leader>ghS", function()
-        gitsigns.stage_buffer()
-    end, { desc = "Stage Buffer" })
-
-    map("n", "<leader>ghR", function()
-        gitsigns.reset_buffer()
-    end, { desc = "Reset Buffer" })
-
     map(
         "n",
         "<leader>ghi",
