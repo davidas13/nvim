@@ -21,8 +21,8 @@ end
 local function scratch(lines)
     local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
-    vim.fn.setenv("HGUSER", "t")
-    vim.fn.setenv("HGEDITOR", "true")
+    vim.env.HGUSER = "t"
+    vim.env.HGEDITOR = "true"
     system { "hg", "init", dir }
     vim.fn.writefile(lines, dir .. "/f.txt")
     system { "hg", "-R", dir, "add", dir .. "/f.txt" }
@@ -35,6 +35,20 @@ local function worktree_diff(dir)
     return command { "hg", "-R", dir, "diff" }
 end
 
+-- Plenary runs the specs in one process, so the hg variables are captured
+-- before the first scratch and restored after each test.
+local hg_env_keys = { "HGUSER", "HGEDITOR" }
+local saved_hg_env = {}
+for _, key in ipairs(hg_env_keys) do
+    saved_hg_env[key] = vim.env[key]
+end
+
+local function restore_hg_env()
+    for _, key in ipairs(hg_env_keys) do
+        vim.env[key] = saved_hg_env[key]
+    end
+end
+
 describe("vcssigns hg backend", function()
     local dir, bufnr
 
@@ -43,6 +57,7 @@ describe("vcssigns hg backend", function()
     end)
 
     after_each(function()
+        restore_hg_env()
         vim.cmd "noautocmd enew"
         vim.api.nvim_buf_delete(bufnr, { force = true })
         vim.fn.delete(dir, "rf")

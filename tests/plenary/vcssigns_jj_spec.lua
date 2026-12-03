@@ -13,9 +13,9 @@ end
 local function scratch(lines)
     local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
-    vim.fn.setenv("JJ_USER", "t")
-    vim.fn.setenv("JJ_EMAIL", "t@t")
-    vim.fn.setenv("JJ_EDITOR", "true")
+    vim.env.JJ_USER = "t"
+    vim.env.JJ_EMAIL = "t@t"
+    vim.env.JJ_EDITOR = "true"
     system { "jj", "init", "--git", dir }
     vim.fn.writefile(lines, dir .. "/f.txt")
     system { "jj", "-R", dir, "commit", "-m", "init" }
@@ -36,6 +36,20 @@ local function diff(dir, revision)
     }
 end
 
+-- Plenary runs the specs in one process, so the jj variables are captured
+-- before the first scratch and restored after each test.
+local jj_env_keys = { "JJ_USER", "JJ_EMAIL", "JJ_EDITOR" }
+local saved_jj_env = {}
+for _, key in ipairs(jj_env_keys) do
+    saved_jj_env[key] = vim.env[key]
+end
+
+local function restore_jj_env()
+    for _, key in ipairs(jj_env_keys) do
+        vim.env[key] = saved_jj_env[key]
+    end
+end
+
 describe("vcssigns jj backend", function()
     local dir, bufnr
 
@@ -44,6 +58,7 @@ describe("vcssigns jj backend", function()
     end)
 
     after_each(function()
+        restore_jj_env()
         vim.cmd "noautocmd enew"
         vim.api.nvim_buf_delete(bufnr, { force = true })
         vim.fn.delete(dir, "rf")
