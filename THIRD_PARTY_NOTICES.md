@@ -146,3 +146,38 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+`lua/default/plugin/vcssigns/hunks.lua` adopts the partial-hunk range
+algorithm from gitsigns at https://github.com/lewis6991/gitsigns.nvim,
+specifically `Hunks.create_partial_hunk`. The names `pretop`, `precount`,
+and `vend` come from that source. The hunk model is rebuilt over
+`vim.text.diff` and the git patch text is written here, so the module is a
+port rather than a copy. `lua/default/plugin/vcssigns/hg.lua` follows the
+hg backend of hgsigns.nvim at https://github.com/cavanaug/hgsigns.nvim, the
+git fork of gitsigns. That backend reads parent content with `hg cat`, runs
+commands with an explicit `-R` root, and strips CR from dos files before
+diffing. Both projects are MIT licensed. I scanned the 43 upstream gitsigns
+Lua files and the 52 hgsigns Lua files; the three names above are the only
+identifiers carried over.
+
+MIT License
+
+Copyright (c) 2020 Lewis Russell
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
