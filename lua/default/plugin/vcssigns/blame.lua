@@ -7,6 +7,14 @@ local M = {}
 local inline_ns = vim.api.nvim_create_namespace "vcssigns_blame"
 local enabled = {}
 local pending = {}
+local cache = {}
+
+--- Drop the per-line blame cache, for example after staging changed the
+--- history a line belongs to.
+--- @param bufnr integer
+function M.clear_cache(bufnr)
+    cache[bufnr] = nil
+end
 
 --- @param bufnr integer
 --- @param backend table
@@ -32,11 +40,17 @@ function M.update(bufnr, backend, name)
         return
     end
     vim.api.nvim_buf_clear_namespace(bufnr, inline_ns, 0, -1)
-    if not backend.blame_line then
+    if not backend.blame_all then
         return
     end
+    local tick = vim.b[bufnr].changedtick
+    local cached = cache[bufnr]
+    if not cached or cached.tick ~= tick then
+        cached = { tick = tick, map = backend.blame_all(bufnr) or {} }
+        cache[bufnr] = cached
+    end
     local line = vim.api.nvim_win_get_cursor(0)[1]
-    local text = backend.blame_line(bufnr, line)
+    local text = cached.map[line]
     if not text then
         return
     end

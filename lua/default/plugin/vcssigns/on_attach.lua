@@ -17,6 +17,13 @@ return function(bufnr, name, backend)
         end
     end
 
+    local function refresh_state()
+        blame.clear_cache(bufnr)
+        backend.invalidate(bufnr)
+        signs.schedule(bufnr, backend)
+        word.schedule(bufnr, backend)
+    end
+
     local function stage(range)
         return function()
             local top, bot = range()
@@ -29,7 +36,7 @@ return function(bufnr, name, backend)
                 message = answer
             end
             report(backend.stage_selection(bufnr, top, bot, message))
-            signs.schedule(bufnr, backend)
+            refresh_state()
         end
     end
 
@@ -37,7 +44,7 @@ return function(bufnr, name, backend)
         return function()
             local top, bot = range()
             report(backend.reset_selection(bufnr, top, bot))
-            signs.schedule(bufnr, backend)
+            refresh_state()
         end
     end
 
@@ -108,14 +115,14 @@ return function(bufnr, name, backend)
                 message = answer
             end
             report(backend.stage_buffer(bufnr, message))
-            signs.schedule(bufnr, backend)
+            refresh_state()
         end
     end
 
     map("n", "<leader>ghS", stage_all(), "Stage Buffer")
     map("n", "<leader>ghR", function()
         report(backend.reset_buffer(bufnr))
-        signs.schedule(bufnr, backend)
+        refresh_state()
     end, "Reset Buffer")
 
     map("n", "<leader>gh<space>", function()

@@ -65,20 +65,86 @@ local function crlf_patch(patch)
     return out
 end
 
+local hunk_cache = {}
+
+local function cached_hunks(bufnr, compute)
+    local tick = vim.b[bufnr].changedtick
+    local hit = hunk_cache[bufnr]
+    if hit and hit.tick == tick then
+        return hit.hunks
+    end
+    local hunks = compute()
+    if hunks then
+        hunk_cache[bufnr] = { tick = tick, hunks = hunks }
+    end
+    return hunks
+end
+
 --- @param bufnr integer
 --- @return Vcssigns.Hunk[]?
 function M.get_hunks(bufnr)
+    return cached_hunks(bufnr, function()
+        local root, relpath = locate(bufnr)
+        if not root or not relpath then
+            return
+        end
+        local dos = vim.bo[bufnr].fileformat == "dos"
+        local base = base_lines(root, relpath, dos)
+        if not base then
+            return
+        end
+        local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        return hunks.diff(base, lines)
+    end)
+end
+
+--- Drop the cached hunks after staging or reset changes the diff base.
+--- @param bufnr integer
+function M.invalidate(bufnr)
+    hunk_cache[bufnr] = nil
+end
+
+--- Blame text for every line, fetched with one porcelain call.
+--- @param bufnr integer
+--- @return string[]?
+function M.blame_all(bufnr)
     local root, relpath = locate(bufnr)
     if not root or not relpath then
         return
     end
-    local dos = vim.bo[bufnr].fileformat == "dos"
-    local base = base_lines(root, relpath, dos)
-    if not base then
+    local count = vim.api.nvim_buf_line_count(bufnr)
+    local ok, out = run {
+        "git",
+        "-C",
+        root,
+        "blame",
+        "-L",
+        "1," .. count,
+        "--line-porcelain",
+        "--",
+        relpath,
+    }
+    if not ok then
         return
     end
-    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    return hunks.diff(base, lines)
+    local map, author, date, summary = {}, "?", "", "?"
+    for _, l in ipairs(out) do
+        if l:sub(1, 7) == "author " then
+            author = l:sub(8)
+        elseif l:sub(1, 12) == "author-time " then
+            local time = tonumber(l:sub(13))
+            date = time and os.date("%Y-%m-%d", time) or ""
+        elseif l:sub(1, 8) == "summary " then
+            summary = l:sub(9)
+        elseif l:sub(1, 1) == "\t" then
+            map[#map + 1] = (author or "?")
+                .. ", "
+                .. date
+                .. " - "
+                .. (summary or "?")
+        end
+    end
+    return map
 end
 
 --- Stage the selected lines of {bufnr} into the git index.

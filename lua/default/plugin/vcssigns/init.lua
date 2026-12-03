@@ -45,6 +45,8 @@ local function attach(bufnr)
         return
     end
     attached[bufnr] = { backend = backend, name = name }
+    blame.clear_cache(bufnr)
+    backend.invalidate(bufnr)
     signs.refresh(bufnr, backend)
     if on_attach_callback then
         on_attach_callback(bufnr, name, backend)

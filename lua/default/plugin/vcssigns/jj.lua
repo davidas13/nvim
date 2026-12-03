@@ -69,18 +69,84 @@ end
 
 --- @param bufnr integer
 --- @return Vcssigns.Hunk[]?
+local hunk_cache = {}
+
+local function cached_hunks(bufnr, compute)
+    local tick = vim.b[bufnr].changedtick
+    local hit = hunk_cache[bufnr]
+    if hit and hit.tick == tick then
+        return hit.hunks
+    end
+    local hunks = compute()
+    if hunks then
+        hunk_cache[bufnr] = { tick = tick, hunks = hunks }
+    end
+    return hunks
+end
+
+--- @param bufnr integer
+--- @return Vcssigns.Hunk[]?
 function M.get_hunks(bufnr)
+    return cached_hunks(bufnr, function()
+        local root, path = locate(bufnr)
+        if not root then
+            return
+        end
+        local dos = vim.bo[bufnr].fileformat == "dos"
+        local base = parent_lines(root, path, dos)
+        if not base then
+            return
+        end
+        local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        return hunks.diff(base, lines)
+    end)
+end
+
+--- Drop the cached hunks after staging or reset changes the diff base.
+--- @param bufnr integer
+function M.invalidate(bufnr)
+    hunk_cache[bufnr] = nil
+end
+
+--- Blame text for every line, from one annotate call and one log per
+--- change that appears.
+--- @param bufnr integer
+--- @return string[]?
+function M.blame_all(bufnr)
     local root, path = locate(bufnr)
     if not root then
         return
     end
-    local dos = vim.bo[bufnr].fileformat == "dos"
-    local base = parent_lines(root, path, dos)
-    if not base then
+    local ok, out =
+        run { "jj", "-R", root, "file", "annotate", "-r", "@", path }
+    if not ok then
         return
     end
-    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    return hunks.diff(base, lines)
+    local ids, meta, map = {}, {}, {}
+    for i, l in ipairs(out) do
+        local id, author = l:match "^(%S+)%s+(%S+)"
+        ids[i] = id
+        map[i] = author or "?"
+        meta[id] = meta[id] or false
+    end
+    for id in pairs(meta) do
+        local dok, d = run {
+            "jj",
+            "-R",
+            root,
+            "log",
+            "-r",
+            id,
+            "--no-graph",
+            "-T",
+            "description.first_line()",
+        }
+        meta[id] = dok and (d[1] or "") or ""
+    end
+    for i, id in pairs(ids) do
+        map[i] = map[i] .. " - " .. (meta[id] or "")
+    end
+    return map
 end
 
 --- Stage the selected lines of {bufnr} into a new jj change.

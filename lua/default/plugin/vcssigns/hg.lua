@@ -39,18 +39,88 @@ end
 
 --- @param bufnr integer
 --- @return Vcssigns.Hunk[]?
+local hunk_cache = {}
+
+local function cached_hunks(bufnr, compute)
+    local tick = vim.b[bufnr].changedtick
+    local hit = hunk_cache[bufnr]
+    if hit and hit.tick == tick then
+        return hit.hunks
+    end
+    local hunks = compute()
+    if hunks then
+        hunk_cache[bufnr] = { tick = tick, hunks = hunks }
+    end
+    return hunks
+end
+
+--- @param bufnr integer
+--- @return Vcssigns.Hunk[]?
 function M.get_hunks(bufnr)
+    return cached_hunks(bufnr, function()
+        local root, path = locate(bufnr)
+        if not root then
+            return
+        end
+        local dos = vim.bo[bufnr].fileformat == "dos"
+        local base = parent_lines(root, path, dos)
+        if not base then
+            return
+        end
+        local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        return hunks.diff(base, lines)
+    end)
+end
+
+--- Drop the cached hunks after staging or reset changes the diff base.
+--- @param bufnr integer
+function M.invalidate(bufnr)
+    hunk_cache[bufnr] = nil
+end
+
+--- Blame text for every line, from one annotate call and one log per
+--- revision that appears.
+--- @param bufnr integer
+--- @return string[]?
+function M.blame_all(bufnr)
     local root, path = locate(bufnr)
     if not root then
         return
     end
-    local dos = vim.bo[bufnr].fileformat == "dos"
-    local base = parent_lines(root, path, dos)
-    if not base then
+    local ok, out =
+        run { "hg", "-R", root, "annotate", "-u", "-d", "-n", "-r", ".", path }
+    if not ok then
         return
     end
-    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    return hunks.diff(base, lines)
+    local revs, rev_by_line = {}, {}
+    for i, l in ipairs(out) do
+        -- The revision is the number right before the weekday of the date,
+        -- so user names with spaces survive.
+        local rev = l:match "(%d+)%s+%u%l%l"
+        rev_by_line[i] = rev
+        if rev then
+            revs[rev] = true
+        end
+    end
+    local meta = {}
+    for rev in pairs(revs) do
+        local mok, m = run {
+            "hg",
+            "-R",
+            root,
+            "log",
+            "-r",
+            rev,
+            "-T",
+            "{author|user} {date|isodate} {desc|firstline}",
+        }
+        meta[rev] = mok and table.concat(m, " ") or ""
+    end
+    local map = {}
+    for i, rev in pairs(rev_by_line) do
+        map[i] = rev and meta[rev] or ""
+    end
+    return map
 end
 
 --- Stage the selected lines of {bufnr} into a new hg commit.
@@ -119,7 +189,7 @@ function M.blame_line(bufnr, line)
     if not ok or not out[line] then
         return
     end
-    local rev = out[line]:match "(%d+)%s+%a%a%a"
+    local rev = out[line]:match "(%d+)%s+%u%l%l"
     if not rev then
         return out[line]
     end
