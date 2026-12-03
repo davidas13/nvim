@@ -80,107 +80,124 @@ describe("vcssigns wiring", function()
         end
     end)
 
-    it("detects no repository in a plain buffer", function()
-        vim.cmd "enew"
-        local _, name = vcssigns.state(vim.api.nvim_get_current_buf())
-        assert.is_nil(name, "a plain buffer has no VCS")
-    end)
+    it(
+        "should detect no repository in a plain buffer when a VCS buffer is opened",
+        function()
+            vim.cmd "enew"
+            local _, name = vcssigns.state(vim.api.nvim_get_current_buf())
+            assert.is_nil(name, "a plain buffer has no VCS")
+        end
+    )
 
     for _, kind in ipairs { "git", "hg", "jj" } do
-        it("attaches the " .. kind .. " backend and its maps", function()
-            dir, bufnr = scratch(kind, { "keep", "a", "b" })
-            local _, name = vcssigns.state(bufnr)
-            assert.are.equal(kind, name, "attach picks " .. kind)
-            local map = vim.fn.maparg("<leader>ghs", "n", false, true)
-            assert.are.equal(
-                "Stage Hunk",
-                map.desc,
-                "the stage map carries a description"
-            )
-        end)
+        it(
+            "should attach the "
+                .. kind
+                .. " backend and its maps when a VCS buffer is opened",
+            function()
+                dir, bufnr = scratch(kind, { "keep", "a", "b" })
+                local _, name = vcssigns.state(bufnr)
+                assert.are.equal(kind, name, "attach picks " .. kind)
+                local map = vim.fn.maparg("<leader>ghs", "n", false, true)
+                assert.are.equal(
+                    "Stage Hunk",
+                    map.desc,
+                    "the stage map carries a description"
+                )
+            end
+        )
     end
 
-    it("stages a command range in git", function()
-        dir, bufnr = scratch("git", { "keep", "a", "b", "keep2" })
-        vim.api.nvim_buf_set_lines(
-            bufnr,
-            0,
-            -1,
-            false,
-            { "keep", "A", "b", "keep2" }
-        )
+    it(
+        "should stage a command range in git when a VCS buffer is opened",
+        function()
+            dir, bufnr = scratch("git", { "keep", "a", "b", "keep2" })
+            vim.api.nvim_buf_set_lines(
+                bufnr,
+                0,
+                -1,
+                false,
+                { "keep", "A", "b", "keep2" }
+            )
 
-        vcssigns.command {
-            args = "stage_hunk",
-            range = 1,
-            line1 = 2,
-            line2 = 2,
-        }
+            vcssigns.command {
+                args = "stage_hunk",
+                range = 1,
+                line1 = 2,
+                line2 = 2,
+            }
 
-        local index =
-            vim.split(system { "git", "-C", dir, "show", ":f.txt" }, "\n")
-        if index[#index] == "" then
-            table.remove(index)
+            local index =
+                vim.split(system { "git", "-C", dir, "show", ":f.txt" }, "\n")
+            if index[#index] == "" then
+                table.remove(index)
+            end
+            assert.are.same(
+                { "keep", "A", "b", "keep2" },
+                index,
+                "the index holds the staged line"
+            )
         end
-        assert.are.same(
-            { "keep", "A", "b", "keep2" },
-            index,
-            "the index holds the staged line"
-        )
-    end)
+    )
 
-    it("stages a command range and message in hg", function()
-        dir, bufnr = scratch("hg", { "keep", "a", "b", "keep2" })
-        vim.api.nvim_buf_set_lines(
-            bufnr,
-            0,
-            -1,
-            false,
-            { "keep", "A", "b", "keep2" }
-        )
+    it(
+        "should stage a command range and message in hg when a VCS buffer is opened",
+        function()
+            dir, bufnr = scratch("hg", { "keep", "a", "b", "keep2" })
+            vim.api.nvim_buf_set_lines(
+                bufnr,
+                0,
+                -1,
+                false,
+                { "keep", "A", "b", "keep2" }
+            )
 
-        vcssigns.command {
-            args = "stage_hunk staged",
-            range = 1,
-            line1 = 2,
-            line2 = 2,
-        }
+            vcssigns.command {
+                args = "stage_hunk staged",
+                range = 1,
+                line1 = 2,
+                line2 = 2,
+            }
 
-        local desc =
-            system { "hg", "-R", dir, "log", "-r", "tip", "-T", "{desc}" }
-        assert.are.equal("staged", vim.trim(desc), "tip description")
-    end)
+            local desc =
+                system { "hg", "-R", dir, "log", "-r", "tip", "-T", "{desc}" }
+            assert.are.equal("staged", vim.trim(desc), "tip description")
+        end
+    )
 
-    it("stages a command range and message in jj", function()
-        dir, bufnr = scratch("jj", { "keep", "a", "b", "keep2" })
-        vim.api.nvim_buf_set_lines(
-            bufnr,
-            0,
-            -1,
-            false,
-            { "keep", "A", "b", "keep2" }
-        )
+    it(
+        "should stage a command range and message in jj when a VCS buffer is opened",
+        function()
+            dir, bufnr = scratch("jj", { "keep", "a", "b", "keep2" })
+            vim.api.nvim_buf_set_lines(
+                bufnr,
+                0,
+                -1,
+                false,
+                { "keep", "A", "b", "keep2" }
+            )
 
-        vcssigns.command {
-            args = "stage_hunk staged",
-            range = 1,
-            line1 = 2,
-            line2 = 2,
-        }
+            vcssigns.command {
+                args = "stage_hunk staged",
+                range = 1,
+                line1 = 2,
+                line2 = 2,
+            }
 
-        local current = system {
-            "jj",
-            "-R",
-            dir,
-            "diff",
-            "--color=never",
-            "--git",
-            "-r",
-            "@",
-        }
-        assert.is_true(
-            current:find("+A", 1, true) ~= nil,
-            "the selected line moves to the working copy"
-        )
-    end)
+            local current = system {
+                "jj",
+                "-R",
+                dir,
+                "diff",
+                "--color=never",
+                "--git",
+                "-r",
+                "@",
+            }
+            assert.is_true(
+                current:find("+A", 1, true) ~= nil,
+                "the selected line moves to the working copy"
+            )
+        end
+    )
 end)

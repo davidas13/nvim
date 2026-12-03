@@ -92,115 +92,133 @@ describe("vcssigns buffer actions", function()
         vim.fn.delete(dir, "rf")
     end)
 
-    it("stages the whole git file into the index", function()
-        change(bufnr)
+    it(
+        "should stage the whole git file into the index when the whole file changes",
+        function()
+            change(bufnr)
 
-        local err = backend.stage_buffer(bufnr)
+            local err = backend.stage_buffer(bufnr)
 
-        assert.is_nil(err, "stage should not fail")
-        local cached =
-            system { "git", "-C", dir, "diff", "--cached", "--", "f.txt" }
-        assert.is_true(cached:find("+A", 1, true) ~= nil)
-        local worktree = system { "git", "-C", dir, "diff", "--", "f.txt" }
-        assert.are.equal("", worktree, "no unstaged change remains")
-    end)
+            assert.is_nil(err, "stage should not fail")
+            local cached =
+                system { "git", "-C", dir, "diff", "--cached", "--", "f.txt" }
+            assert.is_true(cached:find("+A", 1, true) ~= nil)
+            local worktree = system { "git", "-C", dir, "diff", "--", "f.txt" }
+            assert.are.equal("", worktree, "no unstaged change remains")
+        end
+    )
 
-    it("resets the whole git file to the index", function()
-        change(bufnr)
+    it(
+        "should reset the whole git file to the index when the whole file changes",
+        function()
+            change(bufnr)
 
-        local err = backend.reset_buffer(bufnr)
+            local err = backend.reset_buffer(bufnr)
 
-        assert.is_nil(err, "reset should not fail")
-        assert.are.same(
-            { "keep", "a", "b", "keep2", "c" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
-            "buffer returns to the index content"
-        )
-        assert.are.equal(
-            "",
-            system { "git", "-C", dir, "diff", "--", "f.txt" },
-            "the working file is clean"
-        )
-    end)
+            assert.is_nil(err, "reset should not fail")
+            assert.are.same(
+                { "keep", "a", "b", "keep2", "c" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+                "buffer returns to the index content"
+            )
+            assert.are.equal(
+                "",
+                system { "git", "-C", dir, "diff", "--", "f.txt" },
+                "the working file is clean"
+            )
+        end
+    )
 
-    it("stages the whole hg file into a commit", function()
-        vim.fn.delete(dir, "rf")
-        dir, bufnr = scratch("hg", { "keep", "a", "b", "keep2", "c" })
-        backend = vcssigns.state(bufnr)
-        change(bufnr)
+    it(
+        "should stage the whole hg file into a commit when the whole file changes",
+        function()
+            vim.fn.delete(dir, "rf")
+            dir, bufnr = scratch("hg", { "keep", "a", "b", "keep2", "c" })
+            backend = vcssigns.state(bufnr)
+            change(bufnr)
 
-        local err = backend.stage_buffer(bufnr, "whole")
+            local err = backend.stage_buffer(bufnr, "whole")
 
-        assert.is_nil(err, "stage should not fail")
-        local desc =
-            system { "hg", "-R", dir, "log", "-r", "tip", "-T", "{desc}" }
-        assert.are.equal("whole", vim.trim(desc), "tip description")
-        local diff = system { "hg", "-R", dir, "diff" }
-        assert.are.equal("", diff, "no working change remains")
-    end)
+            assert.is_nil(err, "stage should not fail")
+            local desc =
+                system { "hg", "-R", dir, "log", "-r", "tip", "-T", "{desc}" }
+            assert.are.equal("whole", vim.trim(desc), "tip description")
+            local diff = system { "hg", "-R", dir, "diff" }
+            assert.are.equal("", diff, "no working change remains")
+        end
+    )
 
-    it("resets the whole hg file to its parent", function()
-        vim.fn.delete(dir, "rf")
-        dir, bufnr = scratch("hg", { "keep", "a", "b", "keep2", "c" })
-        backend = vcssigns.state(bufnr)
-        change(bufnr)
+    it(
+        "should reset the whole hg file to its parent when the whole file changes",
+        function()
+            vim.fn.delete(dir, "rf")
+            dir, bufnr = scratch("hg", { "keep", "a", "b", "keep2", "c" })
+            backend = vcssigns.state(bufnr)
+            change(bufnr)
 
-        local err = backend.reset_buffer(bufnr)
+            local err = backend.reset_buffer(bufnr)
 
-        assert.is_nil(err, "reset should not fail")
-        assert.are.same(
-            { "keep", "a", "b", "keep2", "c" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
-            "buffer returns to parent content"
-        )
-    end)
+            assert.is_nil(err, "reset should not fail")
+            assert.are.same(
+                { "keep", "a", "b", "keep2", "c" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+                "buffer returns to parent content"
+            )
+        end
+    )
 
-    it("stages the whole jj file into a commit", function()
-        vim.fn.delete(dir, "rf")
-        dir, bufnr = scratch("jj", { "keep", "a", "b", "keep2", "c" })
-        backend = vcssigns.state(bufnr)
-        change(bufnr)
+    it(
+        "should stage the whole jj file into a commit when the whole file changes",
+        function()
+            vim.fn.delete(dir, "rf")
+            dir, bufnr = scratch("jj", { "keep", "a", "b", "keep2", "c" })
+            backend = vcssigns.state(bufnr)
+            change(bufnr)
 
-        local err = backend.stage_buffer(bufnr, "whole")
+            local err = backend.stage_buffer(bufnr, "whole")
 
-        assert.is_nil(err, "stage should not fail")
-        local current = system {
-            "jj",
-            "-R",
-            dir,
-            "diff",
-            "--color=never",
-            "--git",
-            "-r",
-            "@",
-        }
-        assert.are.equal("", current, "the working copy is clean")
-        local parent = system {
-            "jj",
-            "-R",
-            dir,
-            "diff",
-            "--color=never",
-            "--git",
-            "-r",
-            "@-",
-        }
-        assert.is_true(parent:find("+A", 1, true) ~= nil)
-    end)
+            assert.is_nil(err, "stage should not fail")
+            local current = system {
+                "jj",
+                "-R",
+                dir,
+                "diff",
+                "--color=never",
+                "--git",
+                "-r",
+                "@",
+            }
+            assert.are.equal("", current, "the working copy is clean")
+            local parent = system {
+                "jj",
+                "-R",
+                dir,
+                "diff",
+                "--color=never",
+                "--git",
+                "-r",
+                "@-",
+            }
+            assert.is_true(parent:find("+A", 1, true) ~= nil)
+        end
+    )
 
-    it("resets the whole jj file to its parent", function()
-        vim.fn.delete(dir, "rf")
-        dir, bufnr = scratch("jj", { "keep", "a", "b", "keep2", "c" })
-        backend = vcssigns.state(bufnr)
-        change(bufnr)
+    it(
+        "should reset the whole jj file to its parent when the whole file changes",
+        function()
+            vim.fn.delete(dir, "rf")
+            dir, bufnr = scratch("jj", { "keep", "a", "b", "keep2", "c" })
+            backend = vcssigns.state(bufnr)
+            change(bufnr)
 
-        local err = backend.reset_buffer(bufnr)
+            local err = backend.reset_buffer(bufnr)
 
-        assert.is_nil(err, "reset should not fail")
-        assert.are.same(
-            { "keep", "a", "b", "keep2", "c" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
-            "buffer returns to parent content"
-        )
-    end)
+            assert.is_nil(err, "reset should not fail")
+            assert.are.same(
+                { "keep", "a", "b", "keep2", "c" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+                "buffer returns to parent content"
+            )
+        end
+    )
 end)

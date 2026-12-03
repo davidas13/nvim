@@ -53,7 +53,7 @@ describe("vcssigns hunk navigation", function()
         return vim.api.nvim_win_get_cursor(0)[1]
     end
 
-    it("moves to the next hunk and wraps", function()
+    it("should move to the next hunk and wraps when hunks exist", function()
         vim.api.nvim_win_set_cursor(0, { 1, 0 })
 
         nav.nav_hunk(bufnr, backend, "next")
@@ -66,7 +66,7 @@ describe("vcssigns hunk navigation", function()
         assert.are.equal(2, row(), "the next hunk wraps to the first")
     end)
 
-    it("moves to the previous hunk and wraps", function()
+    it("should move to the previous hunk and wraps when hunks exist", function()
         vim.api.nvim_win_set_cursor(0, { 6, 0 })
 
         nav.nav_hunk(bufnr, backend, "prev")
@@ -79,7 +79,7 @@ describe("vcssigns hunk navigation", function()
         assert.are.equal(5, row(), "the previous hunk wraps to the last")
     end)
 
-    it("selects the hunk under the cursor", function()
+    it("should selects the hunk under the cursor when hunks exist", function()
         vim.api.nvim_win_set_cursor(0, { 5, 0 })
 
         nav.select_hunk(bufnr, backend)

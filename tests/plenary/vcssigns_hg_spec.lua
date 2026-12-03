@@ -70,7 +70,7 @@ describe("vcssigns hg backend", function()
         vim.fn.delete(dir, "rf")
     end)
 
-    it("should commit only the selected lines", function()
+    it("should commit only the selected lines when staged in hg", function()
         local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
 
@@ -114,46 +114,49 @@ describe("vcssigns hg backend", function()
         )
     end)
 
-    it("should report a failed restore after a committed stage", function()
-        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
-        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+    it(
+        "should report a failed restore after a committed stage when staged in hg",
+        function()
+            local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
 
-        local real_writefile = vim.fn.writefile
-        local writes = 0
-        vim.fn.writefile = function(written, written_path)
-            writes = writes + 1
-            if writes >= 2 then
-                error("disk full", 0)
+            local real_writefile = vim.fn.writefile
+            local writes = 0
+            vim.fn.writefile = function(written, written_path)
+                writes = writes + 1
+                if writes >= 2 then
+                    error("disk full", 0)
+                end
+                return real_writefile(written, written_path)
             end
-            return real_writefile(written, written_path)
+
+            local err = hg.stage_selection(bufnr, 3, 3, "staged")
+
+            vim.fn.writefile = real_writefile
+
+            assert.is_true(
+                err:find("restore failed", 1, true) ~= nil,
+                "error should name the failed restore: " .. tostring(err)
+            )
+            assert.is_nil(
+                err:find("commit failed", 1, true),
+                "the commit succeeded, so no commit failure is reported"
+            )
+            assert.are.same(
+                { "keep", "a", "B", "keep2", "c", "keep3" },
+                vim.fn.readfile(dir .. "/f.txt"),
+                "disk keeps the committed stage"
+            )
+            assert.are.same(
+                lines,
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+                "buffer keeps every line"
+            )
         end
-
-        local err = hg.stage_selection(bufnr, 3, 3, "staged")
-
-        vim.fn.writefile = real_writefile
-
-        assert.is_true(
-            err:find("restore failed", 1, true) ~= nil,
-            "error should name the failed restore: " .. tostring(err)
-        )
-        assert.is_nil(
-            err:find("commit failed", 1, true),
-            "the commit succeeded, so no commit failure is reported"
-        )
-        assert.are.same(
-            { "keep", "a", "B", "keep2", "c", "keep3" },
-            vim.fn.readfile(dir .. "/f.txt"),
-            "disk keeps the committed stage"
-        )
-        assert.are.same(
-            lines,
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
-            "buffer keeps every line"
-        )
-    end)
+    )
 
     it(
-        "should report a failed commit together with a failed restore",
+        "should report a failed commit together with a failed restore when staged in hg",
         function()
             local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
             vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
@@ -211,7 +214,7 @@ describe("vcssigns hg backend", function()
         )
     end)
 
-    it("should report an empty selection", function()
+    it("should report an empty selection when staged in hg", function()
         local err = hg.stage_selection(bufnr, 1, 1, "staged")
 
         assert.are.equal(
@@ -237,7 +240,7 @@ describe("vcssigns hg backend with CRLF", function()
         vim.fn.delete(dir, "rf")
     end)
 
-    it("should keep one CR per line after staging", function()
+    it("should keep one CR per line after staging when staged in hg", function()
         local lines = { "keep", "A", "b", "keep2", "c" }
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
 
@@ -256,7 +259,7 @@ describe("vcssigns hg backend with CRLF", function()
         )
     end)
 
-    it("should keep one CR per line after reset", function()
+    it("should keep one CR per line after reset when staged in hg", function()
         vim.api.nvim_buf_set_lines(
             bufnr,
             0,

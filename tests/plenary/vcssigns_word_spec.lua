@@ -50,7 +50,7 @@ describe("vcssigns word diff", function()
         vim.fn.delete(dir, "rf")
     end)
 
-    it("highlights only the changed word", function()
+    it("should highlight only the changed word when a word changes", function()
         word.toggle(bufnr, vcssigns.state(bufnr))
 
         local marks =

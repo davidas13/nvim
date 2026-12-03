@@ -53,21 +53,24 @@ describe("vcssigns hunk preview", function()
         vim.fn.delete(dir, "rf")
     end)
 
-    it("opens a diff of the hunk under the cursor", function()
-        win = preview.preview_hunk(bufnr, vcssigns.state(bufnr))
+    it(
+        "should open a diff of the hunk under the cursor when a hunk is under the cursor",
+        function()
+            win = preview.preview_hunk(bufnr, vcssigns.state(bufnr))
 
-        assert.is_true(
-            win ~= nil and vim.api.nvim_win_is_valid(win),
-            "a preview window opens"
-        )
-        local shown = vim.api.nvim_buf_get_lines(
-            vim.api.nvim_win_get_buf(win),
-            0,
-            -1,
-            false
-        )
-        assert.is_true(shown[1]:find("@@ -2,1 +2,1 @@", 1, true) ~= nil)
-        assert.are.equal("-a", shown[2], "the removed line")
-        assert.are.equal("+A", shown[3], "the added line")
-    end)
+            assert.is_true(
+                win ~= nil and vim.api.nvim_win_is_valid(win),
+                "a preview window opens"
+            )
+            local shown = vim.api.nvim_buf_get_lines(
+                vim.api.nvim_win_get_buf(win),
+                0,
+                -1,
+                false
+            )
+            assert.is_true(shown[1]:find("@@ -2,1 +2,1 @@", 1, true) ~= nil)
+            assert.are.equal("-a", shown[2], "the removed line")
+            assert.are.equal("+A", shown[3], "the added line")
+        end
+    )
 end)

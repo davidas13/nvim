@@ -63,44 +63,53 @@ describe("vcssigns git backend", function()
         vim.fn.delete(dir, "rf")
     end)
 
-    it("should stage only the selected line into the index", function()
-        set_lines(bufnr, { "keep", "A", "B", "keep2", "C", "keep3" })
+    it(
+        "should stage only the selected line into the index when staged in git",
+        function()
+            set_lines(bufnr, { "keep", "A", "B", "keep2", "C", "keep3" })
 
-        local err = git.stage_selection(bufnr, 3, 3)
+            local err = git.stage_selection(bufnr, 3, 3)
 
-        assert.is_nil(err, "stage should not fail")
-        assert.are.same(
-            { "keep", "a", "B", "keep2", "c", "keep3" },
-            index(dir),
-            "index holds the staged line"
-        )
-    end)
+            assert.is_nil(err, "stage should not fail")
+            assert.are.same(
+                { "keep", "a", "B", "keep2", "c", "keep3" },
+                index(dir),
+                "index holds the staged line"
+            )
+        end
+    )
 
-    it("should stage an inserted line at the selected position", function()
-        set_lines(bufnr, { "keep", "a", "new", "b", "keep2", "c", "keep3" })
+    it(
+        "should stage an inserted line at the selected position when staged in git",
+        function()
+            set_lines(bufnr, { "keep", "a", "new", "b", "keep2", "c", "keep3" })
 
-        local err = git.stage_selection(bufnr, 3, 3)
+            local err = git.stage_selection(bufnr, 3, 3)
 
-        assert.is_nil(err, "stage should not fail")
-        assert.are.same(
-            { "keep", "a", "new", "b", "keep2", "c", "keep3" },
-            index(dir),
-            "index holds the inserted line"
-        )
-    end)
+            assert.is_nil(err, "stage should not fail")
+            assert.are.same(
+                { "keep", "a", "new", "b", "keep2", "c", "keep3" },
+                index(dir),
+                "index holds the inserted line"
+            )
+        end
+    )
 
-    it("should stage a line inserted before the first line", function()
-        set_lines(bufnr, { "N", "a", "b", "keep2", "c", "keep3" })
+    it(
+        "should stage a line inserted before the first line when staged in git",
+        function()
+            set_lines(bufnr, { "N", "a", "b", "keep2", "c", "keep3" })
 
-        local err = git.stage_selection(bufnr, 1, 1)
+            local err = git.stage_selection(bufnr, 1, 1)
 
-        assert.is_nil(err, "stage should not fail")
-        assert.are.same(
-            { "N", "a", "b", "keep2", "c", "keep3" },
-            index(dir),
-            "index holds the leading insert"
-        )
-    end)
+            assert.is_nil(err, "stage should not fail")
+            assert.are.same(
+                { "N", "a", "b", "keep2", "c", "keep3" },
+                index(dir),
+                "index holds the leading insert"
+            )
+        end
+    )
 
     it("should stage a deletion when the range touches its anchor", function()
         set_lines(bufnr, { "keep", "a", "keep2", "c", "keep3" })
@@ -115,20 +124,23 @@ describe("vcssigns git backend", function()
         )
     end)
 
-    it("should restore only the selected lines in the buffer", function()
-        local original = { "keep", "a", "b", "keep2", "c", "keep3" }
-        set_lines(bufnr, { "keep", "A", "B", "keep2", "C", "keep3" })
+    it(
+        "should restore only the selected lines in the buffer when staged in git",
+        function()
+            local original = { "keep", "a", "b", "keep2", "c", "keep3" }
+            set_lines(bufnr, { "keep", "A", "B", "keep2", "C", "keep3" })
 
-        local err = git.reset_selection(bufnr, 3, 3)
+            local err = git.reset_selection(bufnr, 3, 3)
 
-        assert.is_nil(err, "reset should not fail")
-        assert.are.same(
-            { "keep", "A", "b", "keep2", "C", "keep3" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
-            "buffer holds the reset line"
-        )
-        assert.are.same(original, index(dir), "index is untouched by reset")
-    end)
+            assert.is_nil(err, "reset should not fail")
+            assert.are.same(
+                { "keep", "A", "b", "keep2", "C", "keep3" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+                "buffer holds the reset line"
+            )
+            assert.are.same(original, index(dir), "index is untouched by reset")
+        end
+    )
 
     it("should drop an inserted line when reset", function()
         set_lines(
@@ -159,7 +171,7 @@ describe("vcssigns git backend", function()
         )
     end)
 
-    it("should report an empty selection", function()
+    it("should report an empty selection when staged in git", function()
         local err = git.stage_selection(bufnr, 1, 1)
 
         assert.are.equal(
@@ -186,7 +198,7 @@ describe("vcssigns git backend with CRLF", function()
         vim.fn.delete(dir, "rf")
     end)
 
-    it("should keep one CR per line in the index", function()
+    it("should keep one CR per line in the index when staged in git", function()
         set_lines(bufnr, { "keep", "a", "B", "keep2", "c", "keep3" })
 
         local err = git.stage_selection(bufnr, 3, 3)

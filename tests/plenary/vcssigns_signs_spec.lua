@@ -86,40 +86,47 @@ describe("vcssigns signs", function()
     end)
 
     for _, kind in ipairs { "git", "hg", "jj" } do
-        it("marks a changed line in " .. kind, function()
-            dir, bufnr = scratch(kind, { "keep", "a", "b", "keep2", "c" })
-            vim.api.nvim_buf_set_lines(
-                bufnr,
-                0,
-                -1,
-                false,
-                { "keep", "A", "b", "keep2", "c" }
-            )
+        it(
+            "should mark a changed line when the buffer is attached in " .. kind,
+            function()
+                dir, bufnr = scratch(kind, { "keep", "a", "b", "keep2", "c" })
+                vim.api.nvim_buf_set_lines(
+                    bufnr,
+                    0,
+                    -1,
+                    false,
+                    { "keep", "A", "b", "keep2", "c" }
+                )
 
-            local backend = vcssigns.state(bufnr)
-            signs.refresh(bufnr, backend)
+                local backend = vcssigns.state(bufnr)
+                signs.refresh(bufnr, backend)
 
-            local found = extmarks(bufnr)
-            assert.are.equal(
-                1,
-                #found,
-                "one change produces one sign in " .. kind
-            )
-            assert.are.equal(1, found[1][2], "the sign sits on the changed row")
-            assert.are.equal(
-                "┃",
-                vim.trim(found[1][4].sign_text),
-                "the change sign text"
-            )
-            assert.are.equal(
-                "VcsSignsChange",
-                found[1][4].sign_hl_group,
-                "the change sign highlight"
-            )
-        end)
+                local found = extmarks(bufnr)
+                assert.are.equal(
+                    1,
+                    #found,
+                    "one change produces one sign in " .. kind
+                )
+                assert.are.equal(
+                    1,
+                    found[1][2],
+                    "the sign sits on the changed row"
+                )
+                assert.are.equal(
+                    "┃",
+                    vim.trim(found[1][4].sign_text),
+                    "the change sign text"
+                )
+                assert.are.equal(
+                    "VcsSignsChange",
+                    found[1][4].sign_hl_group,
+                    "the change sign highlight"
+                )
+            end
+        )
     end
 
-    it("clears signs when the buffer matches the base", function()
+    it("should clear signs when the buffer matches the base", function()
         dir, bufnr = scratch("git", { "keep", "a", "b", "keep2", "c" })
         vim.api.nvim_buf_set_lines(
             bufnr,
@@ -144,21 +151,30 @@ describe("vcssigns signs", function()
         assert.are.equal(0, #extmarks(bufnr), "a clean buffer has no signs")
     end)
 
-    it("clears signs through the toggle helper", function()
-        dir, bufnr = scratch("git", { "keep", "a", "b" })
-        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "keep", "A", "b" })
-        local backend = vcssigns.state(bufnr)
-        signs.refresh(bufnr, backend)
-        assert.are.equal(1, #extmarks(bufnr), "a change has a sign")
+    it(
+        "should clear signs through the toggle helper when a buffer is attached",
+        function()
+            dir, bufnr = scratch("git", { "keep", "a", "b" })
+            vim.api.nvim_buf_set_lines(
+                bufnr,
+                0,
+                -1,
+                false,
+                { "keep", "A", "b" }
+            )
+            local backend = vcssigns.state(bufnr)
+            signs.refresh(bufnr, backend)
+            assert.are.equal(1, #extmarks(bufnr), "a change has a sign")
 
-        signs.clear(bufnr)
-        assert.are.equal(0, #extmarks(bufnr), "clearing removes the sign")
+            signs.clear(bufnr)
+            assert.are.equal(0, #extmarks(bufnr), "clearing removes the sign")
 
-        signs.refresh(bufnr, backend)
-        assert.are.equal(1, #extmarks(bufnr), "refresh restores the sign")
-    end)
+            signs.refresh(bufnr, backend)
+            assert.are.equal(1, #extmarks(bufnr), "refresh restores the sign")
+        end
+    )
 
-    it("marks a deleted line", function()
+    it("should mark a deleted line when a buffer is attached", function()
         dir, bufnr = scratch("git", { "keep", "a", "b", "keep2", "c" })
         vim.api.nvim_buf_set_lines(
             bufnr,
