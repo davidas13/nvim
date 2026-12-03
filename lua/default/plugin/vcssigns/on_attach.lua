@@ -67,6 +67,16 @@ return function(bufnr, name, backend)
         nav.select_hunk(bufnr, backend)
     end, "Select Hunk")
 
+    local visible = true
+    map("n", "<leader>tG", function()
+        visible = not visible
+        if visible then
+            signs.refresh(bufnr, backend)
+        else
+            signs.clear(bufnr)
+        end
+    end, "Toggle Signs")
+
     map("n", "<leader>ghp", function()
         preview.preview_hunk(bufnr, backend)
     end, "Preview Hunk")

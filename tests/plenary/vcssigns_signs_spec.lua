@@ -133,6 +133,20 @@ describe("vcssigns signs", function()
         assert.are.equal(0, #extmarks(bufnr), "a clean buffer has no signs")
     end)
 
+    it("clears signs through the toggle helper", function()
+        dir, bufnr = scratch("git", { "keep", "a", "b" })
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "keep", "A", "b" })
+        local backend = vcssigns.state(bufnr)
+        signs.refresh(bufnr, backend)
+        assert.are.equal(1, #extmarks(bufnr), "a change has a sign")
+
+        signs.clear(bufnr)
+        assert.are.equal(0, #extmarks(bufnr), "clearing removes the sign")
+
+        signs.refresh(bufnr, backend)
+        assert.are.equal(1, #extmarks(bufnr), "refresh restores the sign")
+    end)
+
     it("marks a deleted line", function()
         dir, bufnr = scratch("git", { "keep", "a", "b", "keep2", "c" })
         vim.api.nvim_buf_set_lines(

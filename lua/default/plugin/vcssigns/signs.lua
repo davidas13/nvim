@@ -61,12 +61,19 @@ local function place(bufnr, h)
 end
 
 --- @param bufnr integer
+function M.clear(bufnr)
+    if vim.api.nvim_buf_is_valid(bufnr) then
+        vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+    end
+end
+
+--- @param bufnr integer
 --- @param backend table? Backend with get_hunks(bufnr)
 function M.refresh(bufnr, backend)
     if not vim.api.nvim_buf_is_valid(bufnr) then
         return
     end
-    vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+    M.clear(bufnr)
     if not backend or not backend.get_hunks then
         return
     end
