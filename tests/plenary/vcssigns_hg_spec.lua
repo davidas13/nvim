@@ -54,14 +54,23 @@ describe("vcssigns hg backend", function()
 
         local err = hg.stage_selection(bufnr, 3, 3, "staged")
 
-        assert.is_nil(err)
+        assert.is_nil(err, "stage should not fail")
         local desc =
             lines_of { "hg", "-R", dir, "log", "-r", "tip", "-T", "{desc}" }
         assert.are.same({ "staged" }, desc, "tip description")
         local diff = worktree_diff(dir)
-        assert.is_true(diff:find("+A", 1, true) ~= nil)
-        assert.is_true(diff:find("+C", 1, true) ~= nil)
-        assert.is_nil(diff:find("+B", 1, true))
+        assert.is_true(
+            diff:find("+A", 1, true) ~= nil,
+            "the unselected line A stays in the working copy"
+        )
+        assert.is_true(
+            diff:find("+C", 1, true) ~= nil,
+            "the unselected line C stays in the working copy"
+        )
+        assert.is_nil(
+            diff:find("+B", 1, true),
+            "the staged line B leaves the working copy"
+        )
         assert.are.same(
             lines,
             vim.fn.readfile(dir .. "/f.txt"),
@@ -75,7 +84,7 @@ describe("vcssigns hg backend", function()
 
         local err = hg.stage_selection(bufnr, 3, 3, "")
 
-        assert.is_true(err ~= nil and err ~= "")
+        assert.is_true(err ~= nil and err ~= "", "hg rejects an empty message")
         assert.are.same(
             lines,
             vim.fn.readfile(dir .. "/f.txt"),
@@ -158,10 +167,11 @@ describe("vcssigns hg backend", function()
 
         local err = hg.reset_selection(bufnr, 3, 3)
 
-        assert.is_nil(err)
+        assert.is_nil(err, "reset should not fail")
         assert.are.same(
             { "keep", "a", "b", "keep2", "c", "keep3" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+            "buffer drops the inserted line"
         )
     end)
 
@@ -171,16 +181,21 @@ describe("vcssigns hg backend", function()
 
         local err = hg.reset_selection(bufnr, 2, 2)
 
-        assert.is_nil(err)
+        assert.is_nil(err, "reset should not fail")
         assert.are.same(
             { "keep", "a", "b", "keep2", "c", "keep3" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+            "buffer restores the deleted line"
         )
     end)
 
     it("should report an empty selection", function()
         local err = hg.stage_selection(bufnr, 1, 1, "staged")
 
-        assert.are.equal("no change in the selected range", err)
+        assert.are.equal(
+            "no change in the selected range",
+            err,
+            "a range away from changes reports no change"
+        )
     end)
 end)

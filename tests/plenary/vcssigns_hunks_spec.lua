@@ -19,19 +19,23 @@ describe("vcssigns hunk engine", function()
             added = { start = 2, count = 2, lines = { "A", "B" } },
             vend = 3,
             type = "change",
-        }, found[1])
+        }, found[1], "the first hunk reports both sides")
         assert.are.same({
             removed = { start = 5, count = 1, lines = { "c" } },
             added = { start = 5, count = 1, lines = { "C" } },
             vend = 5,
             type = "change",
-        }, found[2])
+        }, found[2], "the second hunk reports both sides")
     end)
 
     it("should report no hunk when the line arrays match", function()
         local lines = { "a", "b", "c" }
 
-        assert.are.same({}, hunks.diff(lines, lines))
+        assert.are.same(
+            {},
+            hunks.diff(lines, lines),
+            "matching arrays produce no hunk"
+        )
     end)
 
     it("should report an empty old side when lines are inserted", function()
@@ -42,7 +46,7 @@ describe("vcssigns hunk engine", function()
             added = { start = 2, count = 1, lines = { "mid" } },
             vend = 2,
             type = "add",
-        }, found[1])
+        }, found[1], "an insert has an empty old side")
     end)
 
     it("should report an empty new side when lines are deleted", function()
@@ -53,7 +57,7 @@ describe("vcssigns hunk engine", function()
             added = { start = 1, count = 0, lines = {} },
             vend = 1,
             type = "delete",
-        }, found[1])
+        }, found[1], "a delete has an empty new side")
     end)
 
     describe("visual range", function()
@@ -62,10 +66,22 @@ describe("vcssigns hunk engine", function()
             local h = hunks.partial(found, 2, 3)
             hunks.fill(h, old, new, 2, 3)
 
-            assert.are.same({ "a", "b" }, h.removed.lines)
-            assert.are.same({ "A", "B" }, h.added.lines)
-            assert.are.equal(2, h.removed.start)
-            assert.are.equal(3, h.vend)
+            assert.are.same(
+                { "a", "b" },
+                h.removed.lines,
+                "removed side covers the range"
+            )
+            assert.are.same(
+                { "A", "B" },
+                h.added.lines,
+                "added side is the range"
+            )
+            assert.are.equal(
+                2,
+                h.removed.start,
+                "removed start is the base line"
+            )
+            assert.are.equal(3, h.vend, "vend is the last range line")
         end)
 
         it("should clip the hunk when the range starts inside it", function()
@@ -73,9 +89,21 @@ describe("vcssigns hunk engine", function()
             local h = hunks.partial(found, 2, 2)
             hunks.fill(h, old, new, 2, 2)
 
-            assert.are.same({ "a" }, h.removed.lines)
-            assert.are.same({ "A" }, h.added.lines)
-            assert.are.equal(2, h.removed.start)
+            assert.are.same(
+                { "a" },
+                h.removed.lines,
+                "removed side clips to the range start"
+            )
+            assert.are.same(
+                { "A" },
+                h.added.lines,
+                "added side clips to the range start"
+            )
+            assert.are.equal(
+                2,
+                h.removed.start,
+                "removed start stays at the base line"
+            )
         end)
 
         it("should clip the hunk when the range ends inside it", function()
@@ -83,9 +111,21 @@ describe("vcssigns hunk engine", function()
             local h = hunks.partial(found, 3, 3)
             hunks.fill(h, old, new, 3, 3)
 
-            assert.are.same({ "b" }, h.removed.lines)
-            assert.are.same({ "B" }, h.added.lines)
-            assert.are.equal(3, h.removed.start)
+            assert.are.same(
+                { "b" },
+                h.removed.lines,
+                "removed side clips to the range end"
+            )
+            assert.are.same(
+                { "B" },
+                h.added.lines,
+                "added side clips to the range end"
+            )
+            assert.are.equal(
+                3,
+                h.removed.start,
+                "removed start follows the clip"
+            )
         end)
 
         it("should merge both hunks when the range spans them", function()
@@ -93,14 +133,25 @@ describe("vcssigns hunk engine", function()
             local h = hunks.partial(found, 2, 5)
             hunks.fill(h, old, new, 2, 5)
 
-            assert.are.same({ "a", "b", "keep2", "c" }, h.removed.lines)
-            assert.are.same({ "A", "B", "keep2", "C" }, h.added.lines)
+            assert.are.same(
+                { "a", "b", "keep2", "c" },
+                h.removed.lines,
+                "removed side spans the merged range"
+            )
+            assert.are.same(
+                { "A", "B", "keep2", "C" },
+                h.added.lines,
+                "added side spans the merged range"
+            )
         end)
 
         it("should return no hunk when the range touches no change", function()
             local _, _, found = changed_lines()
 
-            assert.is_nil(hunks.partial(found, 1, 1))
+            assert.is_nil(
+                hunks.partial(found, 1, 1),
+                "a range away from changes has no hunk"
+            )
         end)
     end)
 
@@ -112,7 +163,11 @@ describe("vcssigns hunk engine", function()
                 result = hunks.apply(result, h)
             end
 
-            assert.are.same(new, result)
+            assert.are.same(
+                new,
+                result,
+                "applying every hunk produces the changed text"
+            )
         end)
 
         it("should restore the base text when reverting all hunks", function()
@@ -122,7 +177,11 @@ describe("vcssigns hunk engine", function()
                 result = hunks.apply(result, found[i], true)
             end
 
-            assert.are.same(old, result)
+            assert.are.same(
+                old,
+                result,
+                "reverting every hunk produces the base text"
+            )
         end)
 
         it(
@@ -134,7 +193,8 @@ describe("vcssigns hunk engine", function()
 
                 assert.are.same(
                     { "keep", "a", "B", "keep2", "c", "keep3" },
-                    hunks.apply(old, h)
+                    hunks.apply(old, h),
+                    "a clipped hunk changes only the selected lines"
                 )
             end
         )
@@ -149,7 +209,8 @@ describe("vcssigns hunk engine", function()
 
                 assert.are.same(
                     { "one", "mid", "two" },
-                    hunks.apply({ "one", "two" }, found[1])
+                    hunks.apply({ "one", "two" }, found[1]),
+                    "an addition lands after its anchor"
                 )
             end
         )
@@ -159,7 +220,8 @@ describe("vcssigns hunk engine", function()
 
             assert.are.same(
                 { "a", "b", "c" },
-                hunks.apply({ "a", "c" }, found[1], true)
+                hunks.apply({ "a", "c" }, found[1], true),
+                "reverting a deletion restores its lines"
             )
         end)
     end)
@@ -180,7 +242,8 @@ describe("vcssigns hunk engine", function()
                         .. "+++ b/f.txt\n"
                         .. "@@ -1,0 +2,1 @@\n"
                         .. "+mid",
-                    patch_lines("f.txt", found[1])
+                    patch_lines("f.txt", found[1]),
+                    "a zero count hunk points before the insert"
                 )
             end
         )
@@ -194,8 +257,14 @@ describe("vcssigns hunk engine", function()
                 )
                 local text = table.concat(hunks.patch("f.txt", found), "\n")
 
-                assert.is_true(text:find("@@ -1,0 +2,1 @@", 1, true) ~= nil)
-                assert.is_true(text:find("@@ -5,1 +6,1 @@", 1, true) ~= nil)
+                assert.is_true(
+                    text:find("@@ -1,0 +2,1 @@", 1, true) ~= nil,
+                    "the first insert keeps its position"
+                )
+                assert.is_true(
+                    text:find("@@ -5,1 +6,1 @@", 1, true) ~= nil,
+                    "the later change keeps its position"
+                )
             end
         )
 
@@ -209,7 +278,8 @@ describe("vcssigns hunk engine", function()
                     .. "+++ b/f.txt\n"
                     .. "@@ -2,1 +1,0 @@\n"
                     .. "-mid",
-                table.concat(hunks.patch("f.txt", { found[1] }, true), "\n")
+                table.concat(hunks.patch("f.txt", { found[1] }, true), "\n"),
+                "an inverted patch swaps the sides"
             )
         end)
     end)

@@ -55,10 +55,16 @@ describe("vcssigns jj backend", function()
 
         local err = jj.stage_selection(bufnr, 3, 3, "staged")
 
-        assert.is_nil(err)
+        assert.is_nil(err, "stage should not fail")
         local current = diff(dir, "@")
-        assert.is_true(current:find("+B", 1, true) ~= nil)
-        assert.is_nil(current:find("+A", 1, true))
+        assert.is_true(
+            current:find("+B", 1, true) ~= nil,
+            "the selected line B moves to the working copy"
+        )
+        assert.is_nil(
+            current:find("+A", 1, true),
+            "the unselected line A leaves the working copy"
+        )
         assert.are.same(
             lines,
             vim.fn.readfile(dir .. "/f.txt"),
@@ -72,10 +78,16 @@ describe("vcssigns jj backend", function()
 
         local err = jj.stage_selection(bufnr, 3, 3, "staged")
 
-        assert.is_nil(err)
+        assert.is_nil(err, "stage should not fail")
         local parent = diff(dir, "@-")
-        assert.is_true(parent:find("+A", 1, true) ~= nil)
-        assert.is_nil(parent:find("+B", 1, true))
+        assert.is_true(
+            parent:find("+A", 1, true) ~= nil,
+            "the unselected line A stays in the parent"
+        )
+        assert.is_nil(
+            parent:find("+B", 1, true),
+            "the selected line B leaves the parent"
+        )
     end)
 
     it("should refuse staging when another file changed", function()
@@ -85,10 +97,16 @@ describe("vcssigns jj backend", function()
 
         local err = jj.stage_selection(bufnr, 3, 3, "staged")
 
-        assert.is_true(err ~= nil and err ~= "")
-        assert.is_true(err:find("g.txt", 1, true) ~= nil)
+        assert.is_true(
+            err ~= nil and err ~= "",
+            "another changed file refuses staging"
+        )
+        assert.is_true(
+            err:find("g.txt", 1, true) ~= nil,
+            "the error names the other file"
+        )
         local log = command { "jj", "-R", dir, "log", "--no-graph" }
-        assert.is_nil(log:find("staged", 1, true))
+        assert.is_nil(log:find("staged", 1, true), "no commit was created")
     end)
 
     it("should report a failed restore write", function()
@@ -192,10 +210,11 @@ describe("vcssigns jj backend", function()
 
         local err = jj.reset_selection(bufnr, 3, 3)
 
-        assert.is_nil(err)
+        assert.is_nil(err, "reset should not fail")
         assert.are.same(
             { "keep", "a", "b", "keep2", "c", "keep3" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+            "buffer drops the inserted line"
         )
     end)
 
@@ -205,16 +224,21 @@ describe("vcssigns jj backend", function()
 
         local err = jj.reset_selection(bufnr, 2, 2)
 
-        assert.is_nil(err)
+        assert.is_nil(err, "reset should not fail")
         assert.are.same(
             { "keep", "a", "b", "keep2", "c", "keep3" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+            "buffer restores the deleted line"
         )
     end)
 
     it("should report an empty selection", function()
         local err = jj.stage_selection(bufnr, 1, 1, "staged")
 
-        assert.are.equal("no change in the selected range", err)
+        assert.are.equal(
+            "no change in the selected range",
+            err,
+            "a range away from changes reports no change"
+        )
     end)
 end)
