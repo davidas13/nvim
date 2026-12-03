@@ -64,6 +64,22 @@ local function crlf_patch(patch)
     return out
 end
 
+--- @param bufnr integer
+--- @return Vcssigns.Hunk[]?
+function M.get_hunks(bufnr)
+    local root, relpath = locate(bufnr)
+    if not root or not relpath then
+        return
+    end
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local base = base_lines(root, relpath, dos)
+    if not base then
+        return
+    end
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    return hunks.diff(base, lines)
+end
+
 --- Stage the selected lines of {bufnr} into the git index.
 --- @param bufnr integer
 --- @param top integer

@@ -1,6 +1,8 @@
 -- Wiring for the vcssigns backends: one user command and buffer-local maps.
 -- The VCS is detected when a buffer attaches, not when this module loads.
 
+local signs = require "default.plugin.vcssigns.signs"
+
 local M = {}
 
 local backends = {
@@ -41,6 +43,7 @@ local function attach(bufnr)
         return
     end
     attached[bufnr] = { backend = backend, name = name }
+    signs.refresh(bufnr, backend)
     if on_attach_callback then
         on_attach_callback(bufnr, name, backend)
     end
@@ -123,6 +126,14 @@ function M.setup(opts)
             group = group,
             callback = function(args)
                 attach(args.buf)
+            end,
+        })
+    end
+    for _, event in ipairs { "TextChanged", "TextChangedI", "TextChangedT" } do
+        vim.api.nvim_create_autocmd(event, {
+            group = group,
+            callback = function(args)
+                signs.schedule(args.buf, M.state(args.buf))
             end,
         })
     end

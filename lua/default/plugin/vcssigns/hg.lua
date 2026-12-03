@@ -37,6 +37,22 @@ local function parent_lines(root, path, dos)
     return crlf.strip(lines, dos)
 end
 
+--- @param bufnr integer
+--- @return Vcssigns.Hunk[]?
+function M.get_hunks(bufnr)
+    local root, path = locate(bufnr)
+    if not root then
+        return
+    end
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local base = parent_lines(root, path, dos)
+    if not base then
+        return
+    end
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    return hunks.diff(base, lines)
+end
+
 --- Stage the selected lines of {bufnr} into a new hg commit.
 --- @param bufnr integer
 --- @param top integer
