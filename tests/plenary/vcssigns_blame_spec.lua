@@ -1,0 +1,121 @@
+local vcssigns = require "default.plugin.vcssigns"
+local blame = require "default.plugin.vcssigns.blame"
+
+local env_keys = { "HGUSER", "HGEDITOR", "JJ_USER", "JJ_EMAIL", "JJ_EDITOR" }
+local saved_env = {}
+for _, key in ipairs(env_keys) do
+    saved_env[key] = vim.env[key]
+end
+
+local function restore_env()
+    for _, key in ipairs(env_keys) do
+        vim.env[key] = saved_env[key]
+    end
+end
+
+local function system(args)
+    local result = vim.system(args, { text = true }):wait()
+    assert.are.equal(0, result.code, result.stderr)
+end
+
+local function scratch(kind)
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    local lines = { "keep", "a", "b" }
+    if kind == "git" then
+        system { "git", "init", "-q", dir }
+        vim.fn.writefile(lines, dir .. "/f.txt")
+        system { "git", "-C", dir, "add", "f.txt" }
+        system {
+            "git",
+            "-C",
+            dir,
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-qm",
+            "init",
+        }
+    elseif kind == "hg" then
+        vim.env.HGUSER = "t"
+        vim.env.HGEDITOR = "true"
+        system { "hg", "init", dir }
+        vim.fn.writefile(lines, dir .. "/f.txt")
+        system { "hg", "-R", dir, "add", dir .. "/f.txt" }
+        system { "hg", "-R", dir, "commit", "-m", "init" }
+    else
+        vim.env.JJ_USER = "t"
+        vim.env.JJ_EMAIL = "t@t"
+        vim.env.JJ_EDITOR = "true"
+        system { "jj", "init", "--git", dir }
+        vim.fn.writefile(lines, dir .. "/f.txt")
+        system { "jj", "-R", dir, "commit", "-m", "init" }
+    end
+    vim.cmd("edit! " .. dir .. "/f.txt")
+    return dir, vim.api.nvim_get_current_buf()
+end
+
+describe("vcssigns blame", function()
+    local dir, bufnr, win
+
+    after_each(function()
+        if win and vim.api.nvim_win_is_valid(win) then
+            vim.api.nvim_win_close(win, true)
+        end
+        win = nil
+        restore_env()
+        vim.cmd "enew"
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+        vim.fn.delete(dir, "rf")
+    end)
+
+    local function shown()
+        return table.concat(
+            vim.api.nvim_buf_get_lines(
+                vim.api.nvim_win_get_buf(win),
+                0,
+                -1,
+                false
+            ),
+            "\n"
+        )
+    end
+
+    it("shows the git author and summary", function()
+        dir, bufnr = scratch "git"
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+
+        win = blame.blame_line(bufnr, vcssigns.state(bufnr), "git")
+
+        assert.is_true(
+            shown():find("init", 1, true) ~= nil,
+            "the commit summary appears in blame"
+        )
+    end)
+
+    it("shows the hg author and summary", function()
+        dir, bufnr = scratch "hg"
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+
+        win = blame.blame_line(bufnr, vcssigns.state(bufnr), "hg")
+
+        assert.is_true(
+            shown():find("init", 1, true) ~= nil,
+            "the commit summary appears in blame"
+        )
+    end)
+
+    it("reports that jj 0.7.1 has no blame", function()
+        dir, bufnr = scratch "jj"
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+
+        win = blame.blame_line(bufnr, vcssigns.state(bufnr), "jj")
+
+        assert.is_true(
+            shown():find("not available", 1, true) ~= nil,
+            "the message explains the missing jj command"
+        )
+    end)
+end)

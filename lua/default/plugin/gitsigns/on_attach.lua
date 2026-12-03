@@ -21,10 +21,6 @@ return function(bufnr)
         { desc = "Preview Hunk Inline" }
     )
 
-    map("n", "<leader>ghb", function()
-        gitsigns.blame_line { full = true }
-    end, { desc = "Blame Line" })
-
     map("n", "<leader>ghd", gitsigns.diffthis, { desc = "Diff This" })
 
     map("n", "<leader>ghD", function()

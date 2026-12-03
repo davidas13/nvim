@@ -1,5 +1,6 @@
 -- Buffer-local maps for the vcssigns backends, installed on VCS attach.
 
+local blame = require "default.plugin.vcssigns.blame"
 local nav = require "default.plugin.vcssigns.nav"
 local preview = require "default.plugin.vcssigns.preview"
 local signs = require "default.plugin.vcssigns.signs"
@@ -69,6 +70,9 @@ return function(bufnr, name, backend)
     map("n", "<leader>ghp", function()
         preview.preview_hunk(bufnr, backend)
     end, "Preview Hunk")
+    map("n", "<leader>ghb", function()
+        blame.blame_line(bufnr, backend, name)
+    end, "Blame Line")
 
     map("n", "<leader>ghs", stage(cursor), "Stage Hunk")
     map("v", "<leader>ghs", stage(visual), "Stage Hunk")

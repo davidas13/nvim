@@ -107,6 +107,39 @@ function M.stage_selection(bufnr, top, bot, message)
 end
 
 --- @param bufnr integer
+--- @param line integer
+--- @return string?
+function M.blame_line(bufnr, line)
+    local root, path = locate(bufnr)
+    if not root then
+        return
+    end
+    local ok, out =
+        run { "hg", "-R", root, "annotate", "-u", "-d", "-n", "-r", ".", path }
+    if not ok or not out[line] then
+        return
+    end
+    local rev = out[line]:match "(%d+)%s+%a%a%a"
+    if not rev then
+        return out[line]
+    end
+    local meta_ok, meta = run {
+        "hg",
+        "-R",
+        root,
+        "log",
+        "-r",
+        rev,
+        "-T",
+        "{author|user} {date|isodate} {desc|firstline}",
+    }
+    if not meta_ok then
+        return
+    end
+    return table.concat(meta, " ")
+end
+
+--- @param bufnr integer
 --- @param message string
 --- @return string? err
 function M.stage_buffer(bufnr, message)

@@ -1,5 +1,6 @@
 -- Hunk preview for the three backends.
 
+local float = require "default.plugin.vcssigns.float"
 local nav = require "default.plugin.vcssigns.nav"
 
 local M = {}
@@ -32,41 +33,7 @@ function M.preview_hunk(bufnr, backend)
         return
     end
 
-    local lines = lines_of(h)
-    local preview = vim.api.nvim_create_buf(false, true)
-    vim.api.nvim_buf_set_lines(preview, 0, -1, false, lines)
-    vim.bo[preview].filetype = "diff"
-    vim.bo[preview].modifiable = false
-
-    local width = 0
-    for _, line in ipairs(lines) do
-        width = math.max(width, #line)
-    end
-    local win = vim.api.nvim_open_win(preview, false, {
-        relative = "cursor",
-        row = 1,
-        col = 0,
-        width = math.max(20, math.min(width + 2, 100)),
-        height = #lines,
-        style = "minimal",
-        border = "rounded",
-    })
-
-    vim.keymap.set("n", "q", function()
-        if vim.api.nvim_win_is_valid(win) then
-            vim.api.nvim_win_close(win, true)
-        end
-    end, { buffer = preview, nowait = true })
-    vim.api.nvim_create_autocmd("BufLeave", {
-        buffer = preview,
-        once = true,
-        callback = function()
-            if vim.api.nvim_win_is_valid(win) then
-                vim.api.nvim_win_close(win, true)
-            end
-        end,
-    })
-    return win
+    return float.open(lines_of(h), "diff")
 end
 
 return M

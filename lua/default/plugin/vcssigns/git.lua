@@ -127,6 +127,42 @@ function M.stage_selection(bufnr, top, bot)
 end
 
 --- @param bufnr integer
+--- @param line integer
+--- @return string?
+function M.blame_line(bufnr, line)
+    local root, relpath = locate(bufnr)
+    if not root or not relpath then
+        return
+    end
+    local ok, out = run {
+        "git",
+        "-C",
+        root,
+        "blame",
+        "-L",
+        line .. "," .. line,
+        "--line-porcelain",
+        "--",
+        relpath,
+    }
+    if not ok then
+        return
+    end
+    local author, time, summary
+    for _, l in ipairs(out) do
+        if l:sub(1, 7) == "author " then
+            author = l:sub(8)
+        elseif l:sub(1, 12) == "author-time " then
+            time = tonumber(l:sub(13))
+        elseif l:sub(1, 8) == "summary " then
+            summary = l:sub(9)
+        end
+    end
+    local date = time and os.date("%Y-%m-%d", time) or ""
+    return (author or "?") .. ", " .. date .. " - " .. (summary or "")
+end
+
+--- @param bufnr integer
 --- @return string? err
 function M.stage_buffer(bufnr)
     local root, relpath = locate(bufnr)
