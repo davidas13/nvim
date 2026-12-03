@@ -26,23 +26,8 @@ return function(bufnr)
         end
     end)
 
-    -- Actions
-    map("n", "<leader>ghs", function()
-        gitsigns.stage_hunk()
-    end, { desc = "Stage Hunk" })
-
-    map("n", "<leader>ghr", function()
-        gitsigns.reset_hunk()
-    end, { desc = "Reset Hunk" })
-
-    map("v", "<leader>ghs", function()
-        gitsigns.stage_hunk { vim.fn.line ".", vim.fn.line "v" }
-    end, { desc = "Stage Hunk" })
-
-    map("v", "<leader>ghr", function()
-        gitsigns.reset_hunk { vim.fn.line ".", vim.fn.line "v" }
-    end, { desc = "Reset Hunk" })
-
+    -- Actions. Stage, reset, and refresh of a hunk range live in vcssigns so
+    -- the same keys work in git, hg, and jj buffers.
     map("n", "<leader>ghS", function()
         gitsigns.stage_buffer()
     end, { desc = "Stage Buffer" })
@@ -50,10 +35,6 @@ return function(bufnr)
     map("n", "<leader>ghR", function()
         gitsigns.reset_buffer()
     end, { desc = "Reset Buffer" })
-
-    map("n", "<leader>gh<space>", function()
-        gitsigns.refresh()
-    end, { desc = "Refresh Buffer" })
 
     map("n", "<leader>ghp", gitsigns.preview_hunk, { desc = "Preview Hunk" })
 

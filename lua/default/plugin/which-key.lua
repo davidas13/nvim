@@ -13,7 +13,7 @@ require("which-key").setup {
     spec = {
         { "<leader>d", group = "Debug" },
         { "<leader>g", group = "Git" },
-        { "<leader>gh", group = "Git Hunks" },
+        { "<leader>gh", group = "Hunks" },
         { "[", group = "Previous" },
         { "]", group = "Next" },
         { "g", group = "Goto" },
