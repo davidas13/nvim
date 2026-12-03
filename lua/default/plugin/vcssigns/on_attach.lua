@@ -4,6 +4,7 @@ local blame = require "default.plugin.vcssigns.blame"
 local nav = require "default.plugin.vcssigns.nav"
 local preview = require "default.plugin.vcssigns.preview"
 local signs = require "default.plugin.vcssigns.signs"
+local word = require "default.plugin.vcssigns.word"
 
 return function(bufnr, name, backend)
     local function map(mode, lhs, rhs, desc)
@@ -70,6 +71,9 @@ return function(bufnr, name, backend)
     map("n", "<leader>thb", function()
         blame.toggle(bufnr, backend, name)
     end, "Toggle Line Blame")
+    map("n", "<leader>thw", function()
+        word.toggle(bufnr, backend)
+    end, "Toggle Word Diff")
 
     local visible = true
     map("n", "<leader>tG", function()

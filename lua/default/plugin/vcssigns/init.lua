@@ -3,6 +3,7 @@
 
 local blame = require "default.plugin.vcssigns.blame"
 local signs = require "default.plugin.vcssigns.signs"
+local word = require "default.plugin.vcssigns.word"
 
 local M = {}
 
@@ -141,7 +142,9 @@ function M.setup(opts)
         vim.api.nvim_create_autocmd(event, {
             group = group,
             callback = function(args)
-                signs.schedule(args.buf, M.state(args.buf))
+                local backend = M.state(args.buf)
+                signs.schedule(args.buf, backend)
+                word.schedule(args.buf, backend)
             end,
         })
     end
