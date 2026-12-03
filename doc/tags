@@ -1,3 +1,4 @@
+:VcsSigns	vcssigns.txt	/*:VcsSigns*
 copy	copy.txt	/*copy*
 copy-commands	copy.txt	/*copy-commands*
 copy-config	copy.txt	/*copy-config*
@@ -8,3 +9,9 @@ diff	diff-explorer.txt	/*diff*
 diff-commands	diff-explorer.txt	/*diff-commands*
 diff-config	diff-explorer.txt	/*diff-config*
 diff.txt	diff-explorer.txt	/*diff.txt*
+vcssigns	vcssigns.txt	/*vcssigns*
+vcssigns-commands	vcssigns.txt	/*vcssigns-commands*
+vcssigns-keymaps	vcssigns.txt	/*vcssigns-keymaps*
+vcssigns-notes	vcssigns.txt	/*vcssigns-notes*
+vcssigns-vcs	vcssigns.txt	/*vcssigns-vcs*
+vcssigns.txt	vcssigns.txt	/*vcssigns.txt*

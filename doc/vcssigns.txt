@@ -1,0 +1,96 @@
+*vcssigns.txt*	Stage hunks and read diffs in git, hg, and jj buffers for Neovim.
+
+==============================================================================
+INTRODUCTION					*vcssigns*
+
+VcsSigns puts one set of hunk commands and keymaps in every buffer inside a
+git, Mercurial, or Jujutsu repository. It draws the signs, moves between
+hunks, stages selections, previews changes, and shows blame and word diffs.
+
+The plugin detects the repository when a buffer opens. In a Jujutsu working
+copy that also has a `.git` directory, Jujutsu wins. Buffers outside a
+repository get no VcsSigns keymaps.
+
+==============================================================================
+COMMANDS					*vcssigns-commands*
+
+:VcsSigns [subcommand] [args]			*:VcsSigns*
+
+Subcommands:
+
+setup		Reinstall the attach autocommands and this command.
+refresh		Reattach the current buffer and redraw its signs.
+stage_hunk	Stage the hunk at the cursor. With a range, stage that range.
+reset_hunk	Reset the hunk at the cursor. With a range, reset that range.
+
+The command accepts a range, so a visual selection works as
+`'<,'>VcsSigns stage_hunk`. Text after the subcommand becomes the commit
+message. Git ignores it. Mercurial asks for one when it is missing. Jujutsu
+accepts an empty description.
+
+==============================================================================
+KEYMAPS						*vcssigns-keymaps*
+
+The keymaps are buffer-local and appear only after VcsSigns attaches.
+
+Navigation ~
+
+]c			Go to the next hunk. In |diff| mode, use the built-in motion.
+[c			Go to the previous hunk.
+gih			Select the hunk at the cursor as a text object.
+
+Staging ~
+
+<leader>ghs		Stage the hunk at the cursor. In visual mode, stage the
+			selected lines.
+<leader>ghr		Reset the hunk at the cursor. In visual mode, reset the
+			selected lines.
+<leader>ghS		Stage every change in the buffer.
+<leader>ghR		Reset every change in the buffer.
+<leader>gh<space>	Refresh the current buffer.
+
+Inspection ~
+
+<leader>ghp		Open a floating diff of the hunk at the cursor. Press q
+			to close the window.
+<leader>ghb		Open a floating blame of the current line.
+
+Toggles ~
+
+<leader>thb		Show or hide inline blame on the current line.
+<leader>thw		Show or hide word-level highlights inside changed lines.
+<leader>tG		Show or hide gutter signs.
+
+==============================================================================
+VCS BEHAVIOR					*vcssigns-vcs*
+
+Git uses the index as the base for each hunk. Staging writes the selected
+lines into the index and keeps the rest of the change in the working tree.
+Staging the whole buffer runs `git add` on the file. Reset restores the file
+from the index.
+
+Mercurial has no index. Staging commits only the selected lines and leaves
+the rest in the working copy. Staging the whole buffer commits the file.
+Reset writes the parent version back to the file and the buffer.
+
+Jujutsu has no index either. Staging writes the version without the
+selection, commits it, then restores the full buffer. The selected lines
+stay in the working-copy change on top. Staging the whole buffer commits all
+changes in the file. Reset returns the file and buffer to the parent.
+
+Jujutsu commit takes no pathspec. When another file has changes in the same
+working copy, VcsSigns refuses to stage and names those files. Commit them
+first, then stage again.
+
+Both Jujutsu 0.7 and 0.47 work. The plugin falls back between the older and
+newer command names. Line blame needs `jj file annotate`, which Jujutsu
+0.47 provides. Older versions report that blame is unavailable.
+
+==============================================================================
+NOTES						*vcssigns-notes*
+
+Signs, inline blame, and word highlights refresh about 100 ms after you
+type. Staging and reset refresh signs at once.
+
+The sign highlights link to `DiffAdd`, `DiffChange`, and `DiffDelete`.
+Define those groups in your colorscheme to give the gutter its colors.
