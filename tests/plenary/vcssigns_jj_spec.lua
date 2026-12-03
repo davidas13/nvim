@@ -16,7 +16,7 @@ local function scratch(lines)
     vim.env.JJ_USER = "t"
     vim.env.JJ_EMAIL = "t@t"
     vim.env.JJ_EDITOR = "true"
-    system { "jj", "init", "--git", dir }
+    system { "jj", "git", "init", dir }
     vim.fn.writefile(lines, dir .. "/f.txt")
     system { "jj", "-R", dir, "commit", "-m", "init" }
     vim.cmd("noautocmd edit! " .. dir .. "/f.txt")

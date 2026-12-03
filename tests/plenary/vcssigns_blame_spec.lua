@@ -49,7 +49,7 @@ local function scratch(kind)
         vim.env.JJ_USER = "t"
         vim.env.JJ_EMAIL = "t@t"
         vim.env.JJ_EDITOR = "true"
-        system { "jj", "init", "--git", dir }
+        system { "jj", "git", "init", dir }
         vim.fn.writefile(lines, dir .. "/f.txt")
         system { "jj", "-R", dir, "commit", "-m", "init" }
     end
@@ -67,7 +67,10 @@ describe("vcssigns blame", function()
         win = nil
         restore_env()
         vim.cmd "enew"
-        vim.api.nvim_buf_delete(bufnr, { force = true })
+        if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+            vim.api.nvim_buf_delete(bufnr, { force = true })
+        end
+        bufnr = nil
         vim.fn.delete(dir, "rf")
     end)
 
@@ -107,15 +110,45 @@ describe("vcssigns blame", function()
         )
     end)
 
-    it("reports that jj 0.7.1 has no blame", function()
+    it("toggles inline blame on the current line", function()
+        dir, bufnr = scratch "git"
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+        local backend = vcssigns.state(bufnr)
+        local inline = vim.api.nvim_create_namespace "vcssigns_blame"
+
+        blame.toggle(bufnr, backend, "git")
+
+        local marks = vim.api.nvim_buf_get_extmarks(
+            bufnr,
+            inline,
+            0,
+            -1,
+            { details = true }
+        )
+        assert.are.equal(1, #marks, "one inline mark appears")
+        local text = marks[1][4].virt_text[1][1]
+        assert.is_true(
+            text:find("init", 1, true) ~= nil,
+            "the inline mark names the commit"
+        )
+
+        blame.toggle(bufnr, backend, "git")
+        assert.are.equal(
+            0,
+            #vim.api.nvim_buf_get_extmarks(bufnr, inline, 0, -1, {}),
+            "toggling off clears the mark"
+        )
+    end)
+
+    it("shows the jj author and summary", function()
         dir, bufnr = scratch "jj"
         vim.api.nvim_win_set_cursor(0, { 2, 0 })
 
         win = blame.blame_line(bufnr, vcssigns.state(bufnr), "jj")
 
         assert.is_true(
-            shown():find("not available", 1, true) ~= nil,
-            "the message explains the missing jj command"
+            shown():find("init", 1, true) ~= nil,
+            "the change summary appears in blame"
         )
     end)
 end)

@@ -30,7 +30,7 @@ end
 --- @param dos boolean
 --- @return string[]?
 local function parent_lines(root, path, dos)
-    local ok, lines = run { "jj", "-R", root, "cat", "-r", "@-", path }
+    local ok, lines = run { "jj", "-R", root, "file", "show", "-r", "@-", path }
     if not ok then
         return
     end
@@ -143,6 +143,38 @@ function M.stage_selection(bufnr, top, bot, message)
     if #problems > 0 then
         return table.concat(problems, "; ")
     end
+end
+
+--- @param bufnr integer
+--- @param line integer
+--- @return string?
+function M.blame_line(bufnr, line)
+    local root, path = locate(bufnr)
+    if not root then
+        return
+    end
+    local ok, out =
+        run { "jj", "-R", root, "file", "annotate", "-r", "@", path }
+    if not ok or not out[line] then
+        return
+    end
+    local id, author = out[line]:match "^(%S+)%s+(%S+)"
+    if not id then
+        return
+    end
+    local desc_ok, desc = run {
+        "jj",
+        "-R",
+        root,
+        "log",
+        "-r",
+        id,
+        "--no-graph",
+        "-T",
+        "description.first_line()",
+    }
+    local summary = desc_ok and (desc[1] or "") or ""
+    return (author or "?") .. " - " .. summary
 end
 
 --- @param bufnr integer

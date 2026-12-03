@@ -4,6 +4,10 @@ local float = require "default.plugin.vcssigns.float"
 
 local M = {}
 
+local inline_ns = vim.api.nvim_create_namespace "vcssigns_blame"
+local enabled = {}
+local pending = {}
+
 --- @param bufnr integer
 --- @param backend table
 --- @param name string
@@ -15,9 +19,62 @@ function M.blame_line(bufnr, backend, name)
         text = backend.blame_line(bufnr, line)
     end
     if not text then
-        text = "blame is not available in " .. name .. " 0.7.1"
+        text = "blame is not available in " .. name
     end
     return float.open({ text }, nil)
+end
+
+--- @param bufnr integer
+--- @param backend table
+--- @param name string
+function M.update(bufnr, backend, name)
+    if not enabled[bufnr] then
+        return
+    end
+    vim.api.nvim_buf_clear_namespace(bufnr, inline_ns, 0, -1)
+    if not backend.blame_line then
+        return
+    end
+    local line = vim.api.nvim_win_get_cursor(0)[1]
+    local text = backend.blame_line(bufnr, line)
+    if not text then
+        return
+    end
+    vim.api.nvim_buf_set_extmark(bufnr, inline_ns, line - 1, 0, {
+        virt_text = { { " " .. text, "Comment" } },
+        virt_text_pos = "eol",
+        hl_mode = "combine",
+    })
+end
+
+--- @param bufnr integer
+--- @param backend table?
+--- @param name string?
+function M.schedule(bufnr, backend, name)
+    if not enabled[bufnr] then
+        return
+    end
+    if pending[bufnr] then
+        vim.fn.timer_stop(pending[bufnr])
+    end
+    pending[bufnr] = vim.defer_fn(function()
+        pending[bufnr] = nil
+        if vim.api.nvim_buf_is_valid(bufnr) then
+            M.update(bufnr, backend, name)
+        end
+    end, 100)
+end
+
+--- @param bufnr integer
+--- @param backend table
+--- @param name string
+function M.toggle(bufnr, backend, name)
+    enabled[bufnr] = not enabled[bufnr]
+    if enabled[bufnr] then
+        M.update(bufnr, backend, name)
+    else
+        vim.api.nvim_buf_clear_namespace(bufnr, inline_ns, 0, -1)
+    end
 end
 
 return M
