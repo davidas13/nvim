@@ -36,6 +36,13 @@ local function diff(dir, revision)
     }
 end
 
+local function read_raw(path)
+    local handle = assert(io.open(path, "rb"))
+    local content = handle:read "*a"
+    handle:close()
+    return content
+end
+
 -- Plenary runs the specs in one process, so the jj variables are captured
 -- before the first scratch and restored after each test.
 local jj_env_keys = { "JJ_USER", "JJ_EMAIL", "JJ_EDITOR" }
@@ -257,6 +264,60 @@ describe("vcssigns jj backend", function()
             "no change in the selected range",
             err,
             "a range away from changes reports no change"
+        )
+    end)
+end)
+
+describe("vcssigns jj backend with CRLF", function()
+    local dir, bufnr
+
+    before_each(function()
+        dir, bufnr = scratch { "keep\r", "a\r", "b\r", "keep2\r", "c\r" }
+        vim.bo[bufnr].fileformat = "dos"
+    end)
+
+    after_each(function()
+        restore_jj_env()
+        vim.cmd "enew"
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+        vim.fn.delete(dir, "rf")
+    end)
+
+    it("should keep one CR per line after staging", function()
+        local lines = { "keep", "A", "b", "keep2", "c" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local err = jj.stage_selection(bufnr, 2, 2, "staged")
+
+        assert.is_nil(err, "stage should not fail")
+        assert.are.equal(
+            "keep\r\nA\r\nb\r\nkeep2\r\nc\r\n",
+            read_raw(dir .. "/f.txt"),
+            "disk keeps exactly one CR per line"
+        )
+        assert.are.same(
+            lines,
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+            "buffer keeps every full line"
+        )
+    end)
+
+    it("should keep one CR per line after reset", function()
+        vim.api.nvim_buf_set_lines(
+            bufnr,
+            0,
+            -1,
+            false,
+            { "keep", "A", "b", "keep2", "c" }
+        )
+
+        local err = jj.reset_selection(bufnr, 2, 2)
+
+        assert.is_nil(err, "reset should not fail")
+        assert.are.equal(
+            "keep\r\na\r\nb\r\nkeep2\r\nc\r\n",
+            read_raw(dir .. "/f.txt"),
+            "disk keeps exactly one CR per line"
         )
     end)
 end)

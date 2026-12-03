@@ -2,6 +2,7 @@
 -- the working-copy change: the unselected lines stay in the parent commit and
 -- the new working-copy change holds only the selection.
 
+local crlf = require "default.plugin.vcssigns.crlf"
 local hunks = require "default.plugin.vcssigns.hunks"
 local process = require "default.plugin.vcssigns.process"
 
@@ -26,13 +27,14 @@ end
 
 --- @param root string
 --- @param path string Absolute path, required by jj when -R is used
+--- @param dos boolean
 --- @return string[]?
-local function parent_lines(root, path)
+local function parent_lines(root, path, dos)
     local ok, lines = run { "jj", "-R", root, "cat", "-r", "@-", path }
     if not ok then
         return
     end
-    return lines
+    return crlf.strip(lines, dos)
 end
 
 --- jj commit takes no pathspec, so a commit finalizes every changed file in
@@ -80,7 +82,8 @@ function M.stage_selection(bufnr, top, bot, message)
             .. ". Commit those first"
     end
 
-    local base = parent_lines(root, path)
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local base = parent_lines(root, path, dos)
     if not base then
         return "cannot read the parent content"
     end
@@ -96,7 +99,7 @@ function M.stage_selection(bufnr, top, bot, message)
     local problems = {}
 
     local committed, commit_err = pcall(function()
-        vim.fn.writefile(rest, path)
+        vim.fn.writefile(crlf.add(rest, dos), path)
         local done, out = run {
             "jj",
             "-R",
@@ -115,7 +118,8 @@ function M.stage_selection(bufnr, top, bot, message)
 
     -- The working copy keeps the full buffer content, so the write back runs
     -- even when the commit was rejected.
-    local restored, restore_err = pcall(vim.fn.writefile, lines, path)
+    local restored, restore_err =
+        pcall(vim.fn.writefile, crlf.add(lines, dos), path)
     if not restored then
         problems[#problems + 1] = "restore failed: " .. tostring(restore_err)
     end
@@ -137,7 +141,8 @@ function M.reset_selection(bufnr, top, bot)
         return "buffer is not in a jj repo"
     end
 
-    local base = parent_lines(root, path)
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local base = parent_lines(root, path, dos)
     if not base then
         return "cannot read the parent content"
     end
@@ -151,7 +156,7 @@ function M.reset_selection(bufnr, top, bot)
 
     local updated = hunks.apply(lines, selected, true)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, updated)
-    vim.fn.writefile(updated, path)
+    vim.fn.writefile(crlf.add(updated, dos), path)
 end
 
 return M

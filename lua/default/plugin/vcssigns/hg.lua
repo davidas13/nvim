@@ -2,6 +2,7 @@
 -- commit that holds only the selected lines and leaving the rest in the
 -- working copy.
 
+local crlf = require "default.plugin.vcssigns.crlf"
 local hunks = require "default.plugin.vcssigns.hunks"
 local process = require "default.plugin.vcssigns.process"
 
@@ -26,13 +27,14 @@ end
 
 --- @param root string
 --- @param path string
+--- @param dos boolean
 --- @return string[]?
-local function parent_lines(root, path)
+local function parent_lines(root, path, dos)
     local ok, lines = run { "hg", "-R", root, "cat", "-r", ".", path }
     if not ok then
         return
     end
-    return lines
+    return crlf.strip(lines, dos)
 end
 
 --- Stage the selected lines of {bufnr} into a new hg commit.
@@ -47,7 +49,8 @@ function M.stage_selection(bufnr, top, bot, message)
         return "buffer is not in an hg repo"
     end
 
-    local base = parent_lines(root, path)
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local base = parent_lines(root, path, dos)
     if not base then
         return "cannot read the parent content"
     end
@@ -63,7 +66,7 @@ function M.stage_selection(bufnr, top, bot, message)
     local problems = {}
 
     local committed, commit_err = pcall(function()
-        vim.fn.writefile(staged, path)
+        vim.fn.writefile(crlf.add(staged, dos), path)
         local done, out =
             run { "hg", "-R", root, "commit", "-m", message, path }
         if not done then
@@ -76,7 +79,8 @@ function M.stage_selection(bufnr, top, bot, message)
 
     -- The working copy keeps the full buffer content, so the write back runs
     -- even when the commit was rejected.
-    local restored, restore_err = pcall(vim.fn.writefile, lines, path)
+    local restored, restore_err =
+        pcall(vim.fn.writefile, crlf.add(lines, dos), path)
     if not restored then
         problems[#problems + 1] = "restore failed: " .. tostring(restore_err)
     end
@@ -98,7 +102,8 @@ function M.reset_selection(bufnr, top, bot)
         return "buffer is not in an hg repo"
     end
 
-    local base = parent_lines(root, path)
+    local dos = vim.bo[bufnr].fileformat == "dos"
+    local base = parent_lines(root, path, dos)
     if not base then
         return "cannot read the parent content"
     end
@@ -112,7 +117,7 @@ function M.reset_selection(bufnr, top, bot)
 
     local updated = hunks.apply(lines, selected, true)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, updated)
-    vim.fn.writefile(updated, path)
+    vim.fn.writefile(crlf.add(updated, dos), path)
 end
 
 return M
