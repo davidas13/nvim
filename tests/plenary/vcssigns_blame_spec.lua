@@ -161,6 +161,29 @@ describe("vcssigns blame", function()
     )
 
     it(
+        "should leave v:errmsg empty when the cursor moves with inline blame on",
+        function()
+            dir, bufnr = scratch "git"
+            local backend = vcssigns.state(bufnr)
+            vim.v.errmsg = ""
+
+            blame.toggle(bufnr, backend, "git")
+            vim.api.nvim_win_set_cursor(0, { 2, 0 })
+            vim.api.nvim_exec_autocmds("CursorMoved", { buffer = bufnr })
+            vim.api.nvim_win_set_cursor(0, { 3, 0 })
+            vim.api.nvim_exec_autocmds("CursorMoved", { buffer = bufnr })
+            vim.wait(150)
+
+            assert.are.equal(
+                "",
+                vim.v.errmsg,
+                "cursor moves report no autocmd error"
+            )
+            blame.toggle(bufnr, backend, "git")
+        end
+    )
+
+    it(
         "should show the jj author and summary when the current line is blamed",
         function()
             dir, bufnr = scratch "jj"

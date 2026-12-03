@@ -92,10 +92,12 @@ function M.schedule(bufnr, backend)
     if pending[bufnr] then
         vim.fn.timer_stop(pending[bufnr])
     end
-    pending[bufnr] = vim.defer_fn(function()
+    -- timer_start returns a Number that timer_stop accepts; defer_fn returns
+    -- a userdata handle on this Neovim version.
+    pending[bufnr] = vim.fn.timer_start(100, function()
         pending[bufnr] = nil
         M.refresh(bufnr, backend)
-    end, 100)
+    end)
 end
 
 return M
