@@ -76,7 +76,9 @@ function M.stage_selection(bufnr, top, bot, message)
     hunks.fill(selected, base, lines, top, bot)
     local staged = hunks.apply(base, selected)
 
-    local ok, err = pcall(function()
+    local problems = {}
+
+    local committed, commit_err = pcall(function()
         vim.fn.writefile(staged, path)
         local done, out =
             run { "hg", "-R", root, "commit", "-m", message, path }
@@ -84,12 +86,19 @@ function M.stage_selection(bufnr, top, bot, message)
             error(table.concat(out, "\n"), 0)
         end
     end)
+    if not committed then
+        problems[#problems + 1] = "commit failed: " .. tostring(commit_err)
+    end
+
+    -- The working copy keeps the full buffer content, so the write back runs
+    -- even when the commit was rejected.
     local restored, restore_err = pcall(vim.fn.writefile, lines, path)
     if not restored then
-        return tostring(restore_err)
+        problems[#problems + 1] = "restore failed: " .. tostring(restore_err)
     end
-    if not ok then
-        return tostring(err)
+
+    if #problems > 0 then
+        return table.concat(problems, "; ")
     end
 end
 

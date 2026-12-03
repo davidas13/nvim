@@ -95,8 +95,92 @@ describe("vcssigns jj backend", function()
         local err = jj.stage_selection(bufnr, 3, 3, "staged")
 
         vim.fn.setfperm(dir .. "/f.txt", "rw-r--r--")
-        assert.is_true(err ~= nil and err ~= "")
+        assert.is_true(
+            err:find("restore failed", 1, true) ~= nil,
+            "error should name the failed restore: " .. tostring(err)
+        )
     end)
+
+    it("should report a failed restore after a committed stage", function()
+        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+        local real_writefile = vim.fn.writefile
+        local writes = 0
+        vim.fn.writefile = function(written, written_path)
+            writes = writes + 1
+            if writes >= 2 then
+                error("disk full", 0)
+            end
+            return real_writefile(written, written_path)
+        end
+
+        local err = jj.stage_selection(bufnr, 3, 3, "staged")
+
+        vim.fn.writefile = real_writefile
+
+        assert.is_true(
+            err:find("restore failed", 1, true) ~= nil,
+            "error should name the failed restore: " .. tostring(err)
+        )
+        assert.is_nil(
+            err:find("commit failed", 1, true),
+            "the commit succeeded, so no commit failure is reported"
+        )
+        assert.are.same(
+            { "keep", "A", "b", "keep2", "C", "keep3" },
+            vim.fn.readfile(dir .. "/f.txt"),
+            "disk keeps the committed rest"
+        )
+        assert.are.same(
+            lines,
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+            "buffer keeps every line"
+        )
+    end)
+
+    it(
+        "should report a failed commit together with a failed restore",
+        function()
+            local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+
+            local real_system = vim.system
+            local real_writefile = vim.fn.writefile
+            local writes = 0
+            vim.system = function(cmd)
+                if vim.tbl_contains(cmd, "commit") then
+                    return {
+                        wait = function()
+                            return { code = 1, stderr = "boom" }
+                        end,
+                    }
+                end
+                return real_system(cmd, { text = true })
+            end
+            vim.fn.writefile = function(written, written_path)
+                writes = writes + 1
+                if writes >= 2 then
+                    error("disk full", 0)
+                end
+                return real_writefile(written, written_path)
+            end
+
+            local err = jj.stage_selection(bufnr, 3, 3, "staged")
+
+            vim.system = real_system
+            vim.fn.writefile = real_writefile
+
+            assert.is_true(
+                err:find("commit failed", 1, true) ~= nil,
+                "error should name the failed commit: " .. tostring(err)
+            )
+            assert.is_true(
+                err:find("restore failed", 1, true) ~= nil,
+                "error should name the failed restore: " .. tostring(err)
+            )
+        end
+    )
 
     it("should drop an inserted line when reset", function()
         local lines = { "keep", "a", "inserted", "b", "keep2", "c", "keep3" }
