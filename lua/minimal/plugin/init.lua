@@ -11,6 +11,6 @@ require "default.plugin.quicker"
 require "default.plugin.grugfar"
 require "default.plugin.triforce"
 require "default.plugin.lualine"
-require "default.plugin.gitsigns"
+require "default.plugin.vcssigns"
 require "default.plugin.copy"
 -- }}}

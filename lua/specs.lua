@@ -85,10 +85,6 @@ local M = {
         src = "https://github.com/folke/flash.nvim",
         version = "v2.1.0",
     },
-    ["gitsigns.nvim"] = {
-        src = "https://github.com/lewis6991/gitsigns.nvim",
-        version = "v2.1.0",
-    },
     ["glslView-nvim"] = {
         src = "https://github.com/timtro/glslView-nvim",
     },
