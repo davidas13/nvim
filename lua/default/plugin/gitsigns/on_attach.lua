@@ -22,8 +22,6 @@ return function(bufnr)
         gitsigns.reset_buffer()
     end, { desc = "Reset Buffer" })
 
-    map("n", "<leader>ghp", gitsigns.preview_hunk, { desc = "Preview Hunk" })
-
     map(
         "n",
         "<leader>ghi",

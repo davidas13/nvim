@@ -1,6 +1,7 @@
 -- Buffer-local maps for the vcssigns backends, installed on VCS attach.
 
 local nav = require "default.plugin.vcssigns.nav"
+local preview = require "default.plugin.vcssigns.preview"
 
 return function(bufnr, name, backend)
     local function map(mode, lhs, rhs, desc)
@@ -61,6 +62,10 @@ return function(bufnr, name, backend)
     map({ "o", "x" }, "gih", function()
         nav.select_hunk(bufnr, backend)
     end, "Select Hunk")
+
+    map("n", "<leader>ghp", function()
+        preview.preview_hunk(bufnr, backend)
+    end, "Preview Hunk")
 
     map("n", "<leader>ghs", stage(cursor), "Stage Hunk")
     map("v", "<leader>ghs", stage(visual), "Stage Hunk")

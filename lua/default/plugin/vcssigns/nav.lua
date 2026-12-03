@@ -51,7 +51,8 @@ end
 
 --- @param bufnr integer
 --- @param backend table
-function M.select_hunk(bufnr, backend)
+--- @return Vcssigns.Hunk?
+function M.hunk_at_cursor(bufnr, backend)
     local found = hunks(bufnr, backend)
     if not found or #found == 0 then
         return
@@ -67,7 +68,16 @@ function M.select_hunk(bufnr, backend)
             break
         end
     end
-    target = target or found[1]
+    return target or found[1]
+end
+
+--- @param bufnr integer
+--- @param backend table
+function M.select_hunk(bufnr, backend)
+    local target = M.hunk_at_cursor(bufnr, backend)
+    if not target then
+        return
+    end
 
     vim.api.nvim_buf_set_mark(bufnr, "<", target.added.start - 1, 0, {})
     vim.api.nvim_buf_set_mark(bufnr, ">", target.vend - 1, 0, {})
