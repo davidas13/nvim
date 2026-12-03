@@ -66,8 +66,8 @@ end
 --- @param bot integer
 --- @return Vcssigns.Hunk?
 function M.partial(hunks, top, bot)
-    local pretop, precount = top, bot - top + 1
-    local unused = 0
+    local base_start, base_count = top, bot - top + 1
+    local missed = 0
 
     for _, h in ipairs(hunks) do
         local added_in_hunk = h.added.count - h.removed.count
@@ -85,31 +85,31 @@ function M.partial(hunks, top, bot)
                 added_in_range = added_above_bot
             elseif h.vend >= top and h.vend <= bot then
                 added_in_range = added_in_hunk - added_above_top
-                pretop = pretop - added_above_top
+                base_start = base_start - added_above_top
             elseif h.added.start <= top and h.vend >= bot then
                 added_in_range = added_above_bot - added_above_top
-                pretop = pretop - added_above_top
+                base_start = base_start - added_above_top
             else
-                unused = unused + 1
+                missed = missed + 1
             end
 
             if top > h.vend then
-                pretop = pretop - added_in_hunk
+                base_start = base_start - added_in_hunk
             end
         end
 
-        precount = precount - added_in_range
+        base_count = base_count - added_in_range
     end
 
-    if unused == #hunks then
+    if missed == #hunks then
         return nil
     end
 
-    if precount == 0 then
-        pretop = pretop - 1
+    if base_count == 0 then
+        base_start = base_start - 1
     end
 
-    return new_hunk(pretop, precount, top, bot - top + 1)
+    return new_hunk(base_start, base_count, top, bot - top + 1)
 end
 
 --- Fill the two sides of a partial hunk from their source arrays.

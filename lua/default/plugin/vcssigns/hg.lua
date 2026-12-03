@@ -3,27 +3,11 @@
 -- working copy.
 
 local hunks = require "default.plugin.vcssigns.hunks"
+local process = require "default.plugin.vcssigns.process"
 
 local M = {}
 
---- @param args string[]
---- @return boolean ok
---- @return string[] output Error lines when the command fails
-local function run(args)
-    local result = vim.system(args, { text = true }):wait()
-    local out = vim.split(result.stdout or "", "\n")
-    if out[#out] == "" then
-        table.remove(out)
-    end
-    if result.code == 0 then
-        return true, out
-    end
-    local err = vim.split(result.stderr or "", "\n", { trimempty = true })
-    if #err > 0 then
-        return false, err
-    end
-    return false, out
-end
+local run = process.run
 
 --- @param bufnr integer
 --- @return string? root
