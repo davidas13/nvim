@@ -32,6 +32,10 @@ end
 local function parent_lines(root, path, dos)
     local ok, lines = run { "jj", "-R", root, "file", "show", "-r", "@-", path }
     if not ok then
+        -- jj 0.7.x keeps cat at the top level.
+        ok, lines = run { "jj", "-R", root, "cat", "-r", "@-", path }
+    end
+    if not ok then
         return
     end
     return crlf.strip(lines, dos)
@@ -155,7 +159,10 @@ function M.blame_line(bufnr, line)
     end
     local ok, out =
         run { "jj", "-R", root, "file", "annotate", "-r", "@", path }
-    if not ok or not out[line] then
+    if not ok then
+        return "blame is not available in jj"
+    end
+    if not out[line] then
         return
     end
     local id, author = out[line]:match "^(%S+)%s+(%S+)"

@@ -18,6 +18,17 @@ local function system(args)
     assert.are.equal(0, result.code, result.stderr)
 end
 
+local function init_jj(dir)
+    local result = vim.system({ "jj", "git", "init", dir }, { text = true })
+        :wait()
+    if result.code ~= 0 then
+        -- jj 0.7.x has init at the top level.
+        result = vim.system({ "jj", "init", "--git", dir }, { text = true })
+            :wait()
+        assert.are.equal(0, result.code, result.stderr)
+    end
+end
+
 local function scratch(kind)
     local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
@@ -49,7 +60,7 @@ local function scratch(kind)
         vim.env.JJ_USER = "t"
         vim.env.JJ_EMAIL = "t@t"
         vim.env.JJ_EDITOR = "true"
-        system { "jj", "git", "init", dir }
+        init_jj(dir)
         vim.fn.writefile(lines, dir .. "/f.txt")
         system { "jj", "-R", dir, "commit", "-m", "init" }
     end
@@ -144,11 +155,23 @@ describe("vcssigns blame", function()
         dir, bufnr = scratch "jj"
         vim.api.nvim_win_set_cursor(0, { 2, 0 })
 
+        local has_annotate = vim.system(
+            { "jj", "file", "annotate", "--help" },
+            { text = true }
+        )
+            :wait().code == 0
         win = blame.blame_line(bufnr, vcssigns.state(bufnr), "jj")
 
-        assert.is_true(
-            shown():find("init", 1, true) ~= nil,
-            "the change summary appears in blame"
-        )
+        if has_annotate then
+            assert.is_true(
+                shown():find("init", 1, true) ~= nil,
+                "the change summary appears in blame"
+            )
+        else
+            assert.is_true(
+                shown():find("not available", 1, true) ~= nil,
+                "older jj versions explain the missing command"
+            )
+        end
     end)
 end)

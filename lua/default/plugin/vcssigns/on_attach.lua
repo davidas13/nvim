@@ -67,6 +67,10 @@ return function(bufnr, name, backend)
         nav.select_hunk(bufnr, backend)
     end, "Select Hunk")
 
+    map("n", "<leader>thb", function()
+        blame.toggle(bufnr, backend, name)
+    end, "Toggle Line Blame")
+
     local visible = true
     map("n", "<leader>tG", function()
         visible = not visible

@@ -1,6 +1,7 @@
 -- Wiring for the vcssigns backends: one user command and buffer-local maps.
 -- The VCS is detected when a buffer attaches, not when this module loads.
 
+local blame = require "default.plugin.vcssigns.blame"
 local signs = require "default.plugin.vcssigns.signs"
 
 local M = {}
@@ -129,6 +130,13 @@ function M.setup(opts)
             end,
         })
     end
+    vim.api.nvim_create_autocmd("CursorMoved", {
+        group = group,
+        callback = function(args)
+            local backend, name = M.state(args.buf)
+            blame.schedule(args.buf, backend, name)
+        end,
+    })
     for _, event in ipairs { "TextChanged", "TextChangedI", "TextChangedT" } do
         vim.api.nvim_create_autocmd(event, {
             group = group,

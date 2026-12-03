@@ -5,6 +5,17 @@ local function system(args)
     assert.are.equal(0, result.code, result.stderr)
 end
 
+local function init_jj(dir)
+    local result = vim.system({ "jj", "git", "init", dir }, { text = true })
+        :wait()
+    if result.code ~= 0 then
+        -- jj 0.7.x has init at the top level.
+        result = vim.system({ "jj", "init", "--git", dir }, { text = true })
+            :wait()
+        assert.are.equal(0, result.code, result.stderr)
+    end
+end
+
 local function command(args)
     local result = vim.system(args, { text = true }):wait()
     return result.stdout or ""
@@ -16,7 +27,7 @@ local function scratch(lines)
     vim.env.JJ_USER = "t"
     vim.env.JJ_EMAIL = "t@t"
     vim.env.JJ_EDITOR = "true"
-    system { "jj", "git", "init", dir }
+    init_jj(dir)
     vim.fn.writefile(lines, dir .. "/f.txt")
     system { "jj", "-R", dir, "commit", "-m", "init" }
     vim.cmd("noautocmd edit! " .. dir .. "/f.txt")

@@ -32,18 +32,6 @@ return function(bufnr)
     end, { desc = "Set QF List" })
     map("n", "<leader>ghq", gitsigns.setqflist, { desc = "Set QF List" })
 
-    -- Toggles
-    map(
-        "n",
-        "<leader>thb",
-        gitsigns.toggle_current_line_blame,
-        { desc = "Toggle Current Line Blame" }
-    )
-    map(
-        "n",
-        "<leader>thw",
-        gitsigns.toggle_word_diff,
-        { desc = "Toggle Word Diff" }
-    )
+    -- Toggles live in vcssigns.
 end
 -- }}}
