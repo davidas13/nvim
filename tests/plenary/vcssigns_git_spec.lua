@@ -89,6 +89,19 @@ describe("vcssigns git backend", function()
         )
     end)
 
+    it("should stage a line inserted before the first line", function()
+        set_lines(bufnr, { "N", "a", "b", "keep2", "c", "keep3" })
+
+        local err = git.stage_selection(bufnr, 1, 1)
+
+        assert.is_nil(err, "stage should not fail")
+        assert.are.same(
+            { "N", "a", "b", "keep2", "c", "keep3" },
+            index(dir),
+            "index holds the leading insert"
+        )
+    end)
+
     it("should stage a deletion when the range touches its anchor", function()
         set_lines(bufnr, { "keep", "a", "keep2", "c", "keep3" })
 

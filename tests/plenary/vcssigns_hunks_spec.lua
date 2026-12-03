@@ -248,6 +248,27 @@ describe("vcssigns hunk engine", function()
             end
         )
 
+        it("should point an insert at the start at line zero", function()
+            local found = hunks.diff({ "a", "b" }, { "N", "a", "b" })
+            local h = hunks.partial(found, 1, 1)
+            hunks.fill(h, { "a", "b" }, { "N", "a", "b" }, 1, 1)
+
+            assert.are.equal(
+                0,
+                h.removed.start,
+                "the old side starts before line one"
+            )
+            assert.are.same(
+                {},
+                h.removed.lines,
+                "the old side of a leading insert is empty"
+            )
+            assert.is_true(
+                patch_lines("f.txt", h):find("@@ -0,0 +1,1 @@", 1, true) ~= nil,
+                "patch header for a leading insert uses zero zero"
+            )
+        end)
+
         it(
             "should keep later hunk positions when an earlier hunk inserts",
             function()
