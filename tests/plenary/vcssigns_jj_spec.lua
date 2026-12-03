@@ -105,24 +105,27 @@ describe("vcssigns jj backend", function()
         )
     end)
 
-    it("should refuse staging when another file changed", function()
-        vim.fn.writefile({ "x", "Y" }, dir .. "/g.txt")
-        local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
-        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+    it(
+        "should refuse staging when another file changed to avoid sweeping it into the parent",
+        function()
+            vim.fn.writefile({ "x", "Y" }, dir .. "/g.txt")
+            local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
 
-        local err = jj.stage_selection(bufnr, 3, 3, "staged")
+            local err = jj.stage_selection(bufnr, 3, 3, "staged")
 
-        assert.is_true(
-            err ~= nil and err ~= "",
-            "another changed file refuses staging"
-        )
-        assert.is_true(
-            err:find("g.txt", 1, true) ~= nil,
-            "the error names the other file"
-        )
-        local log = command { "jj", "-R", dir, "log", "--no-graph" }
-        assert.is_nil(log:find("staged", 1, true), "no commit was created")
-    end)
+            assert.is_true(
+                err ~= nil and err ~= "",
+                "another changed file refuses staging"
+            )
+            assert.is_true(
+                err:find("g.txt", 1, true) ~= nil,
+                "the error names the other file"
+            )
+            local log = command { "jj", "-R", dir, "log", "--no-graph" }
+            assert.is_nil(log:find("staged", 1, true), "no commit was created")
+        end
+    )
 
     it("should report a failed restore write", function()
         local lines = { "keep", "A", "B", "keep2", "C", "keep3" }
