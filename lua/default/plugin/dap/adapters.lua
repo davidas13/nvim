@@ -14,7 +14,8 @@ dap.adapters.codelldb = {
 dap.adapters.cppdbg = {
     id = "cppdbg",
     type = "executable",
-    command = vim.fn.stdpath "data" .. "/mason/bin/cppdbg",
+    -- mason ships this adapter under its OpenDebugAD7 launcher name.
+    command = vim.fn.stdpath "data" .. "/mason/bin/OpenDebugAD7",
 }
 
 -- vscode-js-debug serves every pwa-* adapter type from one DAP server.
