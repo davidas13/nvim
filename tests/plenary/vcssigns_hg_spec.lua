@@ -62,7 +62,11 @@ describe("vcssigns hg backend", function()
         assert.is_true(diff:find("+A", 1, true) ~= nil)
         assert.is_true(diff:find("+C", 1, true) ~= nil)
         assert.is_nil(diff:find("+B", 1, true))
-        assert.is.same(lines, vim.fn.readfile(dir .. "/f.txt"))
+        assert.are.same(
+            lines,
+            vim.fn.readfile(dir .. "/f.txt"),
+            "disk keeps every line"
+        )
     end)
 
     it("should restore the buffer when hg rejects an empty message", function()
@@ -72,7 +76,11 @@ describe("vcssigns hg backend", function()
         local err = hg.stage_selection(bufnr, 3, 3, "")
 
         assert.is_true(err ~= nil and err ~= "")
-        assert.is.same(lines, vim.fn.readfile(dir .. "/f.txt"))
+        assert.are.same(
+            lines,
+            vim.fn.readfile(dir .. "/f.txt"),
+            "disk keeps every line"
+        )
     end)
 
     it("should report a failed restore after a committed stage", function()

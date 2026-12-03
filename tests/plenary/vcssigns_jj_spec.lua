@@ -59,7 +59,11 @@ describe("vcssigns jj backend", function()
         local current = diff(dir, "@")
         assert.is_true(current:find("+B", 1, true) ~= nil)
         assert.is_nil(current:find("+A", 1, true))
-        assert.is.same(lines, vim.fn.readfile(dir .. "/f.txt"))
+        assert.are.same(
+            lines,
+            vim.fn.readfile(dir .. "/f.txt"),
+            "disk keeps every line"
+        )
     end)
 
     it("should leave the unselected lines in the parent", function()
