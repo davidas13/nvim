@@ -9,22 +9,8 @@ return function(bufnr)
         vim.keymap.set(mode, l, r, opts)
     end
 
-    -- Navigation
-    map("n", "]c", function()
-        if vim.wo.diff then
-            vim.cmd.normal { "]c", bang = true }
-        else
-            gitsigns.nav_hunk "next"
-        end
-    end)
-
-    map("n", "[c", function()
-        if vim.wo.diff then
-            vim.cmd.normal { "[c", bang = true }
-        else
-            gitsigns.nav_hunk "prev"
-        end
-    end)
+    -- Navigation and the hunk text object live in vcssigns so the same keys
+    -- work in git, hg, and jj buffers.
 
     -- Actions. Stage, reset, and refresh of a hunk range live in vcssigns so
     -- the same keys work in git, hg, and jj buffers.
@@ -73,8 +59,5 @@ return function(bufnr)
         gitsigns.toggle_word_diff,
         { desc = "Toggle Word Diff" }
     )
-
-    -- Text object
-    map({ "o", "x" }, "gih", gitsigns.select_hunk, { desc = "Select Hunk" })
 end
 -- }}}

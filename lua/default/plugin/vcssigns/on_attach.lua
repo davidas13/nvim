@@ -1,5 +1,7 @@
 -- Buffer-local maps for the vcssigns backends, installed on VCS attach.
 
+local nav = require "default.plugin.vcssigns.nav"
+
 return function(bufnr, name, backend)
     local function map(mode, lhs, rhs, desc)
         vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })
@@ -40,6 +42,25 @@ return function(bufnr, name, backend)
     local visual = function()
         return vim.fn.line ".", vim.fn.line "v"
     end
+
+    local function jump(direction)
+        return function()
+            if vim.wo.diff then
+                vim.cmd.normal {
+                    direction == "next" and "]c" or "[c",
+                    bang = true,
+                }
+            else
+                nav.nav_hunk(bufnr, backend, direction)
+            end
+        end
+    end
+
+    map("n", "]c", jump "next", "Next Hunk")
+    map("n", "[c", jump "prev", "Previous Hunk")
+    map({ "o", "x" }, "gih", function()
+        nav.select_hunk(bufnr, backend)
+    end, "Select Hunk")
 
     map("n", "<leader>ghs", stage(cursor), "Stage Hunk")
     map("v", "<leader>ghs", stage(visual), "Stage Hunk")
