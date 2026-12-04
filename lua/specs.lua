@@ -36,16 +36,6 @@ local M = {
         src = "https://github.com/echasnovski/mini.icons",
         version = "v0.17.0",
     },
-    ["blink-ripgrep.nvim"] = {
-        src = "https://github.com/mikavilpas/blink-ripgrep.nvim",
-        version = "v2.2.6",
-    },
-    ["friendly-snippets"] = {
-        src = "https://github.com/rafamadriz/friendly-snippets",
-    },
-    ["lspkind.nvim"] = {
-        src = "https://github.com/onsails/lspkind.nvim",
-    },
     ["blink.compat"] = {
         src = "https://github.com/saghen/blink.compat",
         version = "v2.5.0",
@@ -133,10 +123,6 @@ local M = {
     ["tree-sitter-manager.nvim"] = {
         src = "https://github.com/romus204/tree-sitter-manager.nvim",
         version = "main",
-    },
-    ["vim-wakatime"] = {
-        src = "https://github.com/wakatime/vim-wakatime",
-        version = "12.0.0",
     },
     ["yazi.nvim"] = {
         src = "https://github.com/mikavilpas/yazi.nvim",
