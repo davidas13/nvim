@@ -125,22 +125,4 @@ describe("plugin wiring", function()
             )
         end
     )
-
-    it(
-        "should register the triforce group maps in the default profile",
-        function()
-            -- No explicit require here: the profile tree must have loaded the
-            -- module before the specs run, or the maps stay missing at startup.
-            assert.is_true(
-                package.loaded["default.plugin.triforce"] ~= nil,
-                "the default profile tree must require default.plugin.triforce"
-            )
-            local map = vim.fn.maparg("<leader>\"p", "n", false, true)
-            assert.are.equal(
-                "Open Triforce Profile",
-                type(map) == "table" and map.desc or nil,
-                "the <leader>\"p map must carry the triforce description"
-            )
-        end
-    )
 end)

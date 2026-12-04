@@ -2,15 +2,11 @@
 local specs = require "specs"
 
 vim.pack.add {
-    specs["volt"],
-    specs["triforce.nvim"],
     specs["lualine.nvim"],
 }
 -- }}}
 
 -- Setup ------------------------------------------------------------------- {{{
-local triforce = require("triforce.lualine").components()
-
 require("lualine").setup {
     options = {
         section_separators = { left = "", right = "" },
@@ -31,10 +27,6 @@ require("lualine").setup {
             end,
         },
         lualine_x = {
-            triforce.level,
-            triforce.achievements,
-            triforce.streak,
-            triforce.session_time,
             function()
                 local statusline =
                     require("arrow.statusline").text_for_statusline_with_icons()

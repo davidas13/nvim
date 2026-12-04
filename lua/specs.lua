@@ -94,13 +94,6 @@ local M = {
         src = "https://github.com/kawre/leetcode.nvim",
         version = "v0.3.1",
     },
-    ["volt"] = {
-        src = "https://github.com/nvzone/volt",
-    },
-    ["triforce.nvim"] = {
-        src = "https://github.com/gisketch/triforce.nvim",
-        version = "2.2.0-1",
-    },
     ["lualine.nvim"] = {
         src = "https://github.com/nvim-lualine/lualine.nvim",
     },
