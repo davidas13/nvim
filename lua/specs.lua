@@ -114,21 +114,9 @@ local M = {
     ["lualine.nvim"] = {
         src = "https://github.com/nvim-lualine/lualine.nvim",
     },
-    ["markview.nvim"] = {
-        src = "https://github.com/OXY2DEV/markview.nvim",
-        version = "v28.3.0",
-    },
     ["neoconf.nvim"] = {
         src = "https://github.com/folke/neoconf.nvim",
         version = "v1.4.0",
-    },
-    ["nvim-notify"] = {
-        src = "https://github.com/rcarriga/nvim-notify",
-        version = "v3.15.0",
-    },
-    ["noice.nvim"] = {
-        src = "https://github.com/folke/noice.nvim",
-        version = "v4.10.0",
     },
     ["overseer.nvim"] = {
         src = "https://github.com/stevearc/overseer.nvim",

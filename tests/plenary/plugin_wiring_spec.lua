@@ -92,4 +92,37 @@ describe("plugin wiring", function()
             )
         end
     )
+
+    it(
+        "should load every default profile module from a profile tree",
+        function()
+            local sources = file_sources(repo .. "/lua")
+            local orphans = {}
+            for _, path in ipairs(lua_files(repo .. "/lua/default/plugin")) do
+                local rel = path:gsub("^" .. repo .. "/lua/", "")
+                local module =
+                    rel:gsub("%.lua$", ""):gsub("/", "."):gsub("%.init$", "")
+                -- Plain find on the quoted name: a pattern find would treat the hyphen in
+                -- module names like mini-ai as a lazy quantifier and never match.
+                local needle = "\"" .. module .. "\""
+                local found = false
+                for _, text in ipairs(sources) do
+                    if text:find(needle, 1, true) then
+                        found = true
+                        break
+                    end
+                end
+                if not found then
+                    orphans[#orphans + 1] = module
+                end
+            end
+            table.sort(orphans)
+            assert.are.same(
+                {},
+                orphans,
+                "every plugin module must be required by a profile tree, orphaned: "
+                    .. table.concat(orphans, ", ")
+            )
+        end
+    )
 end)
