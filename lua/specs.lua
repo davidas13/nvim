@@ -86,14 +86,6 @@ local M = {
         src = "https://github.com/shellRaining/hlchunk.nvim",
         version = "v1.3.0",
     },
-    ["nui.nvim"] = {
-        src = "https://github.com/MunifTanjim/nui.nvim",
-        version = "0.4.0",
-    },
-    ["leetcode.nvim"] = {
-        src = "https://github.com/kawre/leetcode.nvim",
-        version = "v0.3.1",
-    },
     ["lualine.nvim"] = {
         src = "https://github.com/nvim-lualine/lualine.nvim",
     },
