@@ -4,6 +4,15 @@ local float = require "default.plugin.vcssigns.float"
 
 local M = {}
 
+local current_win = nil
+
+local function close()
+    if current_win and vim.api.nvim_win_is_valid(current_win) then
+        vim.api.nvim_win_close(current_win, true)
+    end
+    current_win = nil
+end
+
 local inline_ns = vim.api.nvim_create_namespace "vcssigns_blame"
 local enabled = {}
 local pending = {}
@@ -21,6 +30,7 @@ end
 --- @param name string
 --- @return integer? window
 function M.blame_line(bufnr, backend, name)
+    close()
     local line = vim.api.nvim_win_get_cursor(0)[1]
     local text
     if backend.blame_line then
@@ -29,7 +39,15 @@ function M.blame_line(bufnr, backend, name)
     if not text then
         text = "blame is not available in " .. name
     end
-    return float.open({ text }, nil)
+    current_win = float.open({ text }, nil)
+    -- The popup describes one line, so any cursor move in the source
+    -- buffer closes it.
+    vim.api.nvim_create_autocmd("CursorMoved", {
+        buffer = bufnr,
+        once = true,
+        callback = close,
+    })
+    return current_win
 end
 
 --- @param bufnr integer

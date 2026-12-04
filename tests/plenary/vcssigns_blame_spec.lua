@@ -209,4 +209,37 @@ describe("vcssigns blame", function()
             end
         end
     )
+
+    it("should close the blame popup when the cursor moves", function()
+        dir, bufnr = scratch "git"
+        local backend = vcssigns.state(bufnr)
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+
+        win = blame.blame_line(bufnr, backend, "git")
+
+        vim.api.nvim_exec_autocmds("CursorMoved", { buffer = bufnr })
+
+        assert.is_false(
+            vim.api.nvim_win_is_valid(win),
+            "the blame popup closes on cursor move"
+        )
+    end)
+
+    it("should close the previous blame popup when a new one opens", function()
+        dir, bufnr = scratch "git"
+        local backend = vcssigns.state(bufnr)
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+
+        local first = blame.blame_line(bufnr, backend, "git")
+        win = blame.blame_line(bufnr, backend, "git")
+
+        assert.is_false(
+            vim.api.nvim_win_is_valid(first),
+            "the first popup closes"
+        )
+        assert.is_true(
+            vim.api.nvim_win_is_valid(win),
+            "the second popup stays open"
+        )
+    end)
 end)
