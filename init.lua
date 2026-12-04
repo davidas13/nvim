@@ -2,8 +2,6 @@
 local config_file = vim.fn.stdpath "data" .. "/chosen_config"
 
 local function load_config(name)
-    vim.fn.writefile({ name }, config_file)
-    vim.cmd [[restart]]
 end
 
 local function select_config()

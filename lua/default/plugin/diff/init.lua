@@ -6,7 +6,7 @@ local diff = require "default.plugin.diff.diff"
 local panel_module = require "default.plugin.diff.panel"
 local merge_module = require "default.plugin.diff.merge"
 local compare_module = require "default.plugin.diff.compare"
-require "default.plugin.diff.commit"
+local commit_module = require "default.plugin.diff.commit"
 local picker_actions = require "snacks.picker.actions"
 
 local M = {}
@@ -1504,6 +1504,11 @@ vim.api.nvim_create_user_command("DiffToggle", function()
     M.toggle_files()
 end, { nargs = 0, bang = true })
 vim.api.nvim_create_user_command("DiffClose", function()
+    -- The commit view owns its tab, so DiffClose ends whichever session
+    -- the current tab belongs to.
+    if commit_module.close_current() then
+        return
+    end
     M.close()
 end, { nargs = 0, bang = true })
 vim.api.nvim_create_user_command("DiffFocusFiles", function()

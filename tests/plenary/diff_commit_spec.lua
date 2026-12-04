@@ -256,4 +256,19 @@ describe("diff commit view", function()
             "the staged hunk stays in the buffer"
         )
     end)
+
+    it("should close the commit view when DiffClose runs", function()
+        dir, bufnr = scratch "git"
+        local tabs_before = #vim.api.nvim_list_tabpages()
+        commit.open(dir .. "/f.txt")
+
+        vim.cmd "DiffClose"
+
+        assert.is_nil(commit.view(), "the commit session ends")
+        assert.are.equal(
+            tabs_before,
+            #vim.api.nvim_list_tabpages(),
+            "the commit tab closes"
+        )
+    end)
 end)

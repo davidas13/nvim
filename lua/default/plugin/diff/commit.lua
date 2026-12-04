@@ -285,7 +285,9 @@ end
 
 local function close()
     if session and api.nvim_tabpage_is_valid(session.tab) then
-        api.nvim_tabpage_close(session.tab, true)
+        vim.cmd(
+            ("tabclose %d"):format(api.nvim_tabpage_get_number(session.tab))
+        )
     end
     session = nil
 end
@@ -294,6 +296,17 @@ end
 --- @return table?
 function M.view()
     return session
+end
+
+--- Close the commit view when the current tab is its tab, so a shared
+--- command like DiffClose can end either session.
+--- @return boolean closed
+function M.close_current()
+    if session and session.tab == api.nvim_get_current_tabpage() then
+        close()
+        return true
+    end
+    return false
 end
 
 --- Open the commit view for {path}, defaulting to the current buffer.
