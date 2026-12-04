@@ -6,6 +6,7 @@ local diff = require "default.plugin.diff.diff"
 local panel_module = require "default.plugin.diff.panel"
 local merge_module = require "default.plugin.diff.merge"
 local compare_module = require "default.plugin.diff.compare"
+require "default.plugin.diff.commit"
 local picker_actions = require "snacks.picker.actions"
 
 local M = {}
