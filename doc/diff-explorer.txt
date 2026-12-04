@@ -65,6 +65,27 @@ COMMANDS					*diff-commands*
 					Columns are ours, base, and theirs. The ours
 					buffer is the real file. Write it to resolve.
 
+:DiffCommit [file]			Open the commit view. The left column holds
+					the editable file on top and its diff below.
+					The right panel lists the files the next
+					commit takes. Writing the editor commits:
+					git commits the index, hg commits the file.
+					Jujutsu commits through |:DiffCommitAdd|.
+
+:DiffCommitAdd				Git stages the file. Mercurial adds new
+					files. Jujutsu commits the working copy
+					change and starts a fresh one.
+
+:DiffRestore				Restore the file in the commit view to its
+					committed state.
+
+:[range]DiffStageHunk			Stage the hunk in the range. In normal mode
+					the range is the current line. Mercurial and
+					Jujutsu ask for a commit message.
+
+:[range]DiffResetHunk			Revert the hunk in the range to its base
+					version.
+
 :DiffFiles {left} {right}		Diff two arbitrary files in a new tab.
 
 :DiffDirs {left} {right}		Diff two directories. The panel lists paths that
