@@ -73,4 +73,30 @@ describe("vcssigns hunk preview", function()
             assert.are.equal("+A", shown[3], "the added line")
         end
     )
+
+    it("should close the preview when the cursor moves", function()
+        win = preview.preview_hunk(bufnr, vcssigns.state(bufnr))
+
+        vim.api.nvim_exec_autocmds("CursorMoved", { buffer = bufnr })
+
+        assert.is_false(
+            vim.api.nvim_win_is_valid(win),
+            "the preview closes on cursor move"
+        )
+    end)
+
+    it("should close the previous preview when a new one opens", function()
+        local first = preview.preview_hunk(bufnr, vcssigns.state(bufnr))
+
+        win = preview.preview_hunk(bufnr, vcssigns.state(bufnr))
+
+        assert.is_false(
+            vim.api.nvim_win_is_valid(first),
+            "the first preview closes"
+        )
+        assert.is_true(
+            vim.api.nvim_win_is_valid(win),
+            "the second preview stays open"
+        )
+    end)
 end)
