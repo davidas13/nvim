@@ -13,8 +13,15 @@ M.config = {
     symbol_style = "icon",
 }
 
+local function file_icon()
+    local ok, icons = pcall(require, "mini.icons")
+    return ok and icons.get("file", "file") or ":"
+end
+
 local symbols = {
     help = "?",
+    option = "⚙",
+    file = file_icon,
     lua = function()
         local ok, icons = pcall(require, "mini.icons")
         return ok and icons.get("filetype", "lua") or ":"
@@ -23,13 +30,16 @@ local symbols = {
 
 local ns = vim.api.nvim_create_namespace "default.plugin.cmdline.statusline"
 
----@param command string
+--- The symbol follows the completion context, so it generalizes to every
+--- command that completes something: paths, options, help tags, lua.
+---@param line string
 ---@return string
-local function command_symbol(command)
+local function command_symbol(line)
     if M.config.symbol_style == "ascii" then
         return ":"
     end
-    local symbol = symbols[command]
+    local ok, completion_type = pcall(vim.fn.getcompletiontype, line)
+    local symbol = ok and symbols[completion_type]
     if type(symbol) == "function" then
         symbol = symbol()
     end
@@ -40,8 +50,7 @@ end
 ---@param win snacks.win
 local function update_symbol(win)
     local line = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
-    local command = line:match "^[^%a]*([%a_]+)" or ""
-    local statuscolumn = "%#SnacksInputTitle#" .. command_symbol(command) .. " "
+    local statuscolumn = "%#SnacksInputTitle#" .. command_symbol(line) .. " "
     -- Window updates reapply the stored opts, so keep both in sync.
     win.opts.wo.statuscolumn = statuscolumn
     if vim.api.nvim_win_is_valid(win.win) then

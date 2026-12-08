@@ -147,6 +147,18 @@ describe("cmdline input", function()
             symbol "lua print(1)",
             "lua should use the lua filetype icon"
         )
+        assert.are.equal(
+            "%#SnacksInputTitle#"
+                .. require("mini.icons").get("file", "file")
+                .. " ",
+            symbol "e tests/pl",
+            "a path context should use the file icon"
+        )
+        assert.are.equal(
+            "%#SnacksInputTitle#⚙ ",
+            symbol "set nu",
+            "an option context should use the option symbol"
+        )
         cmdline.config.symbol_style = "ascii"
         assert.are.equal(
             "%#SnacksInputTitle#: ",
