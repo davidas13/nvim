@@ -6,13 +6,55 @@ local snacks = require "snacks"
 
 local M = {}
 
+--- "icon" shows a glyph for the command, "ascii" always shows the colon.
+--- The glyphs come from a Nerd Font, so "unicode" would be a misnomer: the
+--- ASCII colon is unicode too.
+M.config = {
+    symbol_style = "icon",
+}
+
+local symbols = {
+    help = "?",
+    lua = function()
+        local ok, icons = pcall(require, "mini.icons")
+        return ok and icons.get("filetype", "lua") or ":"
+    end,
+}
+
 local ns = vim.api.nvim_create_namespace "default.plugin.cmdline.statusline"
+
+---@param command string
+---@return string
+local function command_symbol(command)
+    if M.config.symbol_style == "ascii" then
+        return ":"
+    end
+    local symbol = symbols[command]
+    if type(symbol) == "function" then
+        symbol = symbol()
+    end
+    return symbol or ":"
+end
+
+--- Replace the prompt with a symbol for the command being typed.
+---@param win snacks.win
+local function update_symbol(win)
+    local line = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
+    local command = line:match "^[^%a]*([%a_]+)" or ""
+    local statuscolumn = "%#SnacksInputTitle#" .. command_symbol(command) .. " "
+    -- Window updates reapply the stored opts, so keep both in sync.
+    win.opts.wo.statuscolumn = statuscolumn
+    if vim.api.nvim_win_is_valid(win.win) then
+        vim.wo[win.win].statuscolumn = statuscolumn
+    end
+end
 
 local function execute(text)
     vim.fn.histadd(":", text)
     local ok, err = pcall(vim.cmd, text)
     if not ok then
-        vim.notify(err, vim.log.levels.ERROR)
+        -- vim.cmd appends a Lua traceback, the cmdline shows only the message.
+        vim.notify(err:match "^[^\n]*", vim.log.levels.ERROR)
     end
 end
 
@@ -105,11 +147,13 @@ function M.open(prefix)
             execute(text)
         end
     end)
-    -- The input style always sets a status column for the prompt, which would
-    -- indent the command text. Clear it on the window and on the stored opts,
-    -- since window updates reapply the latter.
-    win.opts.wo.statuscolumn = ""
-    vim.wo[win.win].statuscolumn = ""
+    update_symbol(win)
+    vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+        buffer = win.buf,
+        callback = function()
+            update_symbol(win)
+        end,
+    })
     return win
 end
 

@@ -1,7 +1,8 @@
 local specs = require "specs"
 
-vim.pack.add { specs["plenary.nvim"], specs["snacks.nvim"] }
+vim.pack.add { specs["plenary.nvim"], specs["snacks.nvim"], specs["mini.icons"] }
 require("snacks").setup { input = require "default.plugin.snacks.input" }
+require("mini.icons").setup()
 
 local cmdline = require "default.plugin.cmdline"
 
@@ -42,6 +43,7 @@ describe("cmdline input", function()
         close_inputs()
         vim.g.cmdline_confirm = nil
         vim.g.cmdline_side = nil
+        cmdline.config.symbol_style = "icon"
     end)
 
     it(
@@ -73,9 +75,9 @@ describe("cmdline input", function()
             )
             assert.are.equal("echo 1", win:text(), "prefix should be prefilled")
             assert.are.equal(
-                "",
+                "%#SnacksInputTitle#: ",
                 vim.wo[win.win].statuscolumn,
-                "no status column should indent the command text"
+                "the colon symbol should lead the command text"
             )
             win:close()
             assert.are.equal(
@@ -117,6 +119,40 @@ describe("cmdline input", function()
         )
         vim.wo[parent].statusline = statusline
         win:close()
+    end)
+
+    it("shows a symbol for the command being typed", function()
+        local win = cmdline.open ""
+
+        local function symbol(line)
+            vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { line })
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = win.buf })
+            return vim.wo[win.win].statuscolumn
+        end
+
+        assert.are.equal(
+            "%#SnacksInputTitle#: ",
+            vim.wo[win.win].statuscolumn,
+            "an empty command keeps the colon"
+        )
+        assert.are.equal(
+            "%#SnacksInputTitle#? ",
+            symbol "help foo",
+            "help should use the question mark"
+        )
+        assert.are.equal(
+            "%#SnacksInputTitle#"
+                .. require("mini.icons").get("filetype", "lua")
+                .. " ",
+            symbol "lua print(1)",
+            "lua should use the lua filetype icon"
+        )
+        cmdline.config.symbol_style = "ascii"
+        assert.are.equal(
+            "%#SnacksInputTitle#: ",
+            symbol "lua print(1)",
+            "ascii style should always keep the colon"
+        )
     end)
 
     it(
