@@ -49,6 +49,11 @@ end
 --- Replace the prompt with a symbol for the command being typed.
 ---@param win snacks.win
 local function update_symbol(win)
+    -- Snacks.win clears win.buf before the window teardown fires TextChanged,
+    -- so the autocmd can run after the input is gone.
+    if not win.buf or not vim.api.nvim_buf_is_valid(win.buf) then
+        return
+    end
     local line = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
     local statuscolumn = "%#SnacksInputTitle#" .. command_symbol(line) .. " "
     -- Window updates reapply the stored opts, so keep both in sync.

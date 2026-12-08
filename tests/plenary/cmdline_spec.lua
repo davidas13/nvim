@@ -246,6 +246,24 @@ describe("cmdline input", function()
         )
     end)
 
+    it("does not error on a text change after the input closes", function()
+        local win = cmdline.open ""
+        local callbacks = vim.api.nvim_get_autocmds {
+            event = "TextChangedI",
+            buffer = win.buf,
+        }
+        win:close()
+        -- Snacks clears win.buf before the buffer is gone, so a TextChanged
+        -- from the teardown still fires our callback with no buffer left.
+        for _, autocmd in ipairs(callbacks) do
+            local ok, err = pcall(autocmd.callback, {})
+            assert.is_true(
+                ok,
+                "callback after close should not error: " .. tostring(err)
+            )
+        end
+    end)
+
     it(
         "executes the command on confirm and records it in the cmdline history",
         function()
