@@ -246,6 +246,20 @@ describe("cmdline input", function()
         )
     end)
 
+    it("routes the messages abbreviation to the message buffer", function()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "mes" })
+        keys "<CR>"
+        vim.wait(200, function()
+            return vim.bo.filetype == "messages"
+        end)
+        assert.are.equal(
+            "messages",
+            vim.bo.filetype,
+            ":mes should open the message buffer like :messages"
+        )
+    end)
+
     it("does not error on a text change after the input closes", function()
         local win = cmdline.open ""
         local callbacks = vim.api.nvim_get_autocmds {

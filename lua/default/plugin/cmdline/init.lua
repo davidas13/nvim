@@ -86,7 +86,10 @@ end
 
 local function execute(text)
     vim.fn.histadd(":", text)
-    if text:match "^%s*messages%s*$" then
+    -- The Ex abbreviation :mes and friends resolve to :messages too.
+    local word = text:match "^[%d,%.%+%-%s]*([%a]+)%s*$"
+    local messages = "messages"
+    if word and #word >= 3 and messages:sub(1, #word) == word then
         M.messages()
         return
     end
