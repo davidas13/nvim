@@ -14,10 +14,25 @@ local function keys(sequence)
 end
 
 local function close_inputs()
+    local wins = vim.api.nvim_list_wins()
+    for _, win in ipairs(wins) do
+        if vim.api.nvim_win_is_valid(win) then
+            local buf = vim.api.nvim_win_get_buf(win)
+            if
+                vim.bo[buf].filetype == "snacks_input"
+                or vim.b[buf].cmdline_statusline
+            then
+                vim.api.nvim_win_close(win, true)
+            end
+        end
+    end
+    vim.o.cmdheight = 1
+end
+
+local function bar_window()
     for _, win in ipairs(vim.api.nvim_list_wins()) do
-        local buf = vim.api.nvim_win_get_buf(win)
-        if vim.bo[buf].filetype == "snacks_input" then
-            vim.api.nvim_win_close(win, true)
+        if vim.b[vim.api.nvim_win_get_buf(win)].cmdline_statusline then
+            return win
         end
     end
 end
@@ -34,6 +49,11 @@ describe("cmdline input", function()
         function()
             local win = cmdline.open "echo 1"
             assert.is_true(win:valid(), "input window should be open")
+            assert.are.equal(
+                0,
+                vim.o.cmdheight,
+                "cmdheight should drop so the bottom rows are free"
+            )
             local config = vim.api.nvim_win_get_config(win.win)
             assert.are.equal(1, config.height, "input should be one row tall")
             assert.are.equal(
@@ -47,9 +67,9 @@ describe("cmdline input", function()
                 "input should start at the left edge"
             )
             assert.are.equal(
-                vim.o.lines - math.max(vim.o.cmdheight, 1),
+                vim.o.lines - 1,
                 config.row,
-                "input should sit on the cmdline row"
+                "input should sit on the last row"
             )
             assert.are.equal("echo 1", win:text(), "prefix should be prefilled")
             assert.are.equal(
@@ -58,8 +78,46 @@ describe("cmdline input", function()
                 "no status column should indent the command text"
             )
             win:close()
+            assert.are.equal(
+                1,
+                vim.o.cmdheight,
+                "cmdheight should be restored after the input closes"
+            )
+            assert.is_nil(
+                bar_window(),
+                "the mirrored statusline should close with the input"
+            )
         end
     )
+
+    it("mirrors the parent statusline one row above the input", function()
+        local parent = vim.api.nvim_get_current_win()
+        local statusline = vim.wo[parent].statusline
+        vim.wo[parent].statusline = "TESTBAR"
+        local win = cmdline.open ""
+        local bar = bar_window()
+        assert.is_not_nil(bar, "a statusline window should be open")
+        local config = vim.api.nvim_win_get_config(bar)
+        assert.are.equal(1, config.height, "the bar should be one row tall")
+        assert.are.equal(
+            vim.o.lines - 2,
+            config.row,
+            "the bar should sit right above the input"
+        )
+        assert.is_false(config.focusable, "the bar should not take focus")
+        assert.are.same(
+            { "TESTBAR" },
+            vim.api.nvim_buf_get_lines(
+                vim.api.nvim_win_get_buf(bar),
+                0,
+                -1,
+                false
+            ),
+            "the bar text should be mirrored"
+        )
+        vim.wo[parent].statusline = statusline
+        win:close()
+    end)
 
     it(
         "executes the command on confirm and records it in the cmdline history",
@@ -113,6 +171,7 @@ describe("cmdline input", function()
             vim.fn.histget(":", -1),
             "cancel must not touch the history"
         )
+        assert.are.equal(1, vim.o.cmdheight, "cancel must restore cmdheight")
     end)
 
     it("ignores an empty command", function()

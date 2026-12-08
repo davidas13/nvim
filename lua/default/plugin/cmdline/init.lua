@@ -6,12 +6,71 @@ local snacks = require "snacks"
 
 local M = {}
 
+local ns = vim.api.nvim_create_namespace "default.plugin.cmdline.statusline"
+
 local function execute(text)
     vim.fn.histadd(":", text)
     local ok, err = pcall(vim.cmd, text)
     if not ok then
         vim.notify(err, vim.log.levels.ERROR)
     end
+end
+
+--- Paint the evaluated statusline of `parent` on `buf`, one extmark per
+--- highlight segment so the bar keeps its colors.
+---@param buf integer
+---@param parent integer
+local function paint_statusline(buf, parent)
+    local ok, res = pcall(
+        vim.api.nvim_eval_statusline,
+        vim.wo[parent].statusline,
+        { winid = parent, highlights = true, maxwidth = vim.o.columns }
+    )
+    if not ok then
+        return
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { res.str })
+    local highlights = res.highlights or {}
+    local cursor = 0
+    for i, hl in ipairs(highlights) do
+        local start = hl.start
+        local stop = highlights[i + 1] and highlights[i + 1].start or #res.str
+        local group = hl.groups and hl.groups[#hl.groups] or hl.group
+        if group and stop > start then
+            vim.api.nvim_buf_set_extmark(buf, ns, 0, start, {
+                end_col = stop,
+                hl_group = group,
+            })
+        end
+        cursor = stop
+    end
+    if cursor < #res.str then
+        vim.api.nvim_buf_set_extmark(buf, ns, 0, cursor, {
+            end_col = #res.str,
+        })
+    end
+end
+
+--- Show the statusline of `parent` on the row above the input. The global
+--- statusline belongs to the focused window, and a float cannot sit below it,
+--- so the bar is mirrored instead of kept in place.
+---@param parent integer
+---@return integer? win
+local function open_statusline(parent)
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.b[buf].cmdline_statusline = true
+    paint_statusline(buf, parent)
+    return vim.api.nvim_open_win(buf, false, {
+        relative = "editor",
+        row = vim.o.lines - 2,
+        col = 0,
+        width = vim.o.columns,
+        height = 1,
+        style = "minimal",
+        focusable = false,
+        noautocmd = true,
+        zindex = 40,
+    })
 end
 
 --- Open the command line input, prefilled with an optional Ex range.
@@ -22,16 +81,34 @@ function M.open(prefix)
     if vim.bo.filetype == "snacks_input" then
         return
     end
-    local win = snacks.input(
-        { prompt = "", default = prefix, completion = "cmdline" },
-        function(text)
-            if text and text ~= "" then
-                execute(text)
-            end
+    local parent = vim.api.nvim_get_current_win()
+    -- The statusline takes the last row while cmdheight is 1. Dropping it to 0
+    -- frees the two bottom rows for the mirrored statusline and the input,
+    -- stacked in the same order as the native cmdline.
+    local cmdheight = vim.o.cmdheight
+    vim.o.cmdheight = 0
+    local bar = open_statusline(parent)
+    local win = snacks.input({
+        prompt = "",
+        default = prefix,
+        completion = "cmdline",
+        win = {
+            on_close = function()
+                vim.o.cmdheight = cmdheight
+                if bar and vim.api.nvim_win_is_valid(bar) then
+                    pcall(vim.api.nvim_win_close, bar, true)
+                end
+            end,
+        },
+    }, function(text)
+        if text and text ~= "" then
+            execute(text)
         end
-    )
-    -- An empty prompt still reserves a status column, which would indent
-    -- the command text.
+    end)
+    -- The input style always sets a status column for the prompt, which would
+    -- indent the command text. Clear it on the window and on the stored opts,
+    -- since window updates reapply the latter.
+    win.opts.wo.statuscolumn = ""
     vim.wo[win.win].statuscolumn = ""
     return win
 end

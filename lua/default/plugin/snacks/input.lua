@@ -16,7 +16,7 @@ return {
             return vim.o.columns
         end,
         row = function()
-            return vim.o.lines - math.max(vim.o.cmdheight, 1)
+            return vim.o.lines - 1
         end,
     },
 }
