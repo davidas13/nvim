@@ -1,8 +1,7 @@
 -- Load configurations ----------------------------------------------------- {{{
 local config_file = vim.fn.stdpath "data" .. "/chosen_config"
 
-local function load_config(name)
-end
+local function load_config(name) end
 
 local function select_config()
     vim.ui.select(
