@@ -115,8 +115,7 @@ function M.complete(findstart, base)
     local prefix = base:match "^(.*[%.:])$" or ""
     local items = {}
     for _, result in ipairs(results) do
-        items[#items + 1] = result:sub(1, #prefix) == prefix
-                and result
+        items[#items + 1] = result:sub(1, #prefix) == prefix and result
             or prefix .. result
     end
     return items
@@ -137,7 +136,6 @@ local function paint_statusline(buf, parent)
     end
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { res.str })
     local highlights = res.highlights or {}
-    local cursor = 0
     for i, hl in ipairs(highlights) do
         local start = hl.start
         local stop = highlights[i + 1] and highlights[i + 1].start or #res.str
@@ -148,12 +146,6 @@ local function paint_statusline(buf, parent)
                 hl_group = group,
             })
         end
-        cursor = stop
-    end
-    if cursor < #res.str then
-        vim.api.nvim_buf_set_extmark(buf, ns, 0, cursor, {
-            end_col = #res.str,
-        })
     end
 end
 
