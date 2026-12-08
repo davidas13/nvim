@@ -58,8 +58,33 @@ local function update_symbol(win)
     end
 end
 
+--- Show the message history in a scratch buffer that edits like any other
+--- buffer, so it keeps Normal, Visual and Insert mode and can be copied or
+--- trimmed. Typed `:messages` goes here instead of the message area.
+function M.messages()
+    local output = vim.api.nvim_exec2("messages", { output = true }).output
+        or ""
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(
+        buf,
+        0,
+        -1,
+        false,
+        vim.split(output, "\n", { plain = true })
+    )
+    vim.bo[buf].bufhidden = "wipe"
+    vim.bo[buf].filetype = "messages"
+    vim.cmd "botright split"
+    vim.api.nvim_win_set_buf(0, buf)
+    vim.api.nvim_win_set_cursor(0, { vim.api.nvim_buf_line_count(buf), 0 })
+end
+
 local function execute(text)
     vim.fn.histadd(":", text)
+    if text:match "^%s*messages%s*$" then
+        M.messages()
+        return
+    end
     local ok, err = pcall(vim.cmd, text)
     if not ok then
         -- vim.cmd appends a Lua traceback, the cmdline shows only the message.

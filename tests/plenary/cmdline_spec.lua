@@ -41,6 +41,9 @@ end
 describe("cmdline input", function()
     after_each(function()
         close_inputs()
+        if vim.bo.filetype == "messages" then
+            vim.cmd "close"
+        end
         vim.g.cmdline_confirm = nil
         vim.g.cmdline_side = nil
         cmdline.config.symbol_style = "icon"
@@ -189,9 +192,58 @@ describe("cmdline input", function()
             "paths should complete"
         )
         items = complete "help api"
-        assert.is_true(vim.tbl_contains(items, "api"), "help tags should complete")
+        assert.is_true(
+            vim.tbl_contains(items, "api"),
+            "help tags should complete"
+        )
         items = complete "lu"
-        assert.is_true(vim.tbl_contains(items, "lua"), "commands should complete")
+        assert.is_true(
+            vim.tbl_contains(items, "lua"),
+            "commands should complete"
+        )
+    end)
+
+    it("opens the message history in an editable buffer", function()
+        vim.api.nvim_echo({ { "cmdline-message-marker" } }, true, {})
+        local windows = #vim.api.nvim_list_wins()
+        cmdline.messages()
+        assert.are.equal(
+            windows + 1,
+            #vim.api.nvim_list_wins(),
+            "the message view should open in a split"
+        )
+        assert.are.equal(
+            "nofile",
+            vim.bo.buftype,
+            "the message view should be a scratch buffer"
+        )
+        assert.is_true(vim.bo.modifiable, "the message view should be editable")
+        local text =
+            table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+        assert.is_truthy(
+            text:find("cmdline-message-marker", 1, true),
+            "the buffer should hold the message history"
+        )
+        vim.cmd "close"
+    end)
+
+    it("routes a typed messages command to the message buffer", function()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "messages" })
+        keys "<CR>"
+        vim.wait(200, function()
+            return vim.bo.filetype == "messages"
+        end)
+        assert.are.equal(
+            "messages",
+            vim.bo.filetype,
+            "typed :messages should open the message buffer"
+        )
+        assert.are.equal(
+            "nofile",
+            vim.bo.buftype,
+            "the message buffer should be a scratch buffer"
+        )
     end)
 
     it(
