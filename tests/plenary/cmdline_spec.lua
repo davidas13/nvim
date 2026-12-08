@@ -260,6 +260,50 @@ describe("cmdline input", function()
         )
     end)
 
+    it("navigates the native command history", function()
+        vim.fn.histadd(":", "lua print(99)")
+        vim.fn.histadd(":", "help options")
+        local win = cmdline.open ""
+        vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "ec" })
+
+        keys "<Up>"
+        assert.are.equal(
+            "help options",
+            vim.api.nvim_get_current_line(),
+            "up should recall the newest history entry"
+        )
+        assert.are.equal(
+            "%#SnacksInputTitle#? ",
+            vim.wo[win.win].statuscolumn,
+            "the symbol should follow the recalled command"
+        )
+        keys "<Up>"
+        assert.are.equal(
+            "lua print(99)",
+            vim.api.nvim_get_current_line(),
+            "up again should recall the older entry"
+        )
+        assert.are.equal(
+            "%#SnacksInputTitle#"
+                .. require("mini.icons").get("filetype", "lua")
+                .. " ",
+            vim.wo[win.win].statuscolumn,
+            "the symbol should follow to the lua glyph"
+        )
+        keys "<Down>"
+        assert.are.equal(
+            "help options",
+            vim.api.nvim_get_current_line(),
+            "down should return to the newer entry"
+        )
+        keys "<Down>"
+        assert.are.equal(
+            "ec",
+            vim.api.nvim_get_current_line(),
+            "down past the newest should restore the typed line"
+        )
+    end)
+
     it("does not error on a text change after the input closes", function()
         local win = cmdline.open ""
         local callbacks = vim.api.nvim_get_autocmds {

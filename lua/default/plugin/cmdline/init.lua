@@ -225,6 +225,43 @@ function M.open(prefix)
             update_symbol(win)
         end,
     })
+    -- Navigate the native : history, so entries are shared with q:, @: and
+    -- across sessions. The line being typed is kept and restored when stepping
+    -- past the newest entry.
+    local position = 0
+    local stash = ""
+    local function recall(text)
+        vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { text })
+        vim.api.nvim_win_set_cursor(win.win, { 1, #text })
+        update_symbol(win)
+    end
+    local function step(delta)
+        if not win.win or not vim.api.nvim_win_is_valid(win.win) then
+            return
+        end
+        if position == 0 then
+            if delta > 0 then
+                return
+            end
+            stash = vim.api.nvim_get_current_line()
+        end
+        if delta < 0 then
+            local entry = vim.fn.histget(":", position - 1)
+            if entry ~= "" then
+                position = position - 1
+                recall(entry)
+            end
+        else
+            position = position + 1
+            recall(position == 0 and stash or vim.fn.histget(":", position))
+        end
+    end
+    vim.keymap.set({ "i", "n" }, "<Up>", function()
+        step(-1)
+    end, { buffer = win.buf, silent = true })
+    vim.keymap.set({ "i", "n" }, "<Down>", function()
+        step(1)
+    end, { buffer = win.buf, silent = true })
     return win
 end
 
