@@ -58,6 +58,36 @@ local function execute(text)
     end
 end
 
+--- Complete against the whole command line, not just the current token.
+--- Snacks.input passes only the last word to getcompletion, so `lua vim.`
+--- would complete `vim.` without the `lua ` context and find nothing.
+---@param findstart integer
+---@param base string
+---@return integer|string[]
+function M.complete(findstart, base)
+    local line = vim.api.nvim_get_current_line()
+    local before = line:sub(1, vim.api.nvim_win_get_cursor(0)[2])
+    local start = before:match ".*%s()" or 1
+    if findstart == 1 then
+        return start - 1
+    end
+    local ok, results =
+        pcall(vim.fn.getcompletion, before:sub(1, start - 1) .. base, "cmdline")
+    if not ok then
+        return {}
+    end
+    -- Some contexts return bare names (Lua fields), so restore the typed
+    -- prefix for the popup and the insertion.
+    local prefix = base:match "^(.*[%.:])$" or ""
+    local items = {}
+    for _, result in ipairs(results) do
+        items[#items + 1] = result:sub(1, #prefix) == prefix
+                and result
+            or prefix .. result
+    end
+    return items
+end
+
 --- Paint the evaluated statusline of `parent` on `buf`, one extmark per
 --- highlight segment so the bar keeps its colors.
 ---@param buf integer
@@ -133,7 +163,6 @@ function M.open(prefix)
     local win = snacks.input({
         prompt = "",
         default = prefix,
-        completion = "cmdline",
         win = {
             on_close = function()
                 vim.o.cmdheight = cmdheight
@@ -147,6 +176,14 @@ function M.open(prefix)
             execute(text)
         end
     end)
+    -- Snacks.input sets its own omnifunc and M.resolve gives its defaults the
+    -- last word, so the override goes into the stored opts as well, or window
+    -- updates would bring the old one back.
+    local complete = "v:lua.require'default.plugin.cmdline'.complete"
+    win.opts.bo.omnifunc = complete
+    win.opts.bo.completefunc = complete
+    vim.bo[win.buf].omnifunc = complete
+    vim.bo[win.buf].completefunc = complete
     update_symbol(win)
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
         buffer = win.buf,

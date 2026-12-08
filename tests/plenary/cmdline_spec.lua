@@ -155,6 +155,33 @@ describe("cmdline input", function()
         )
     end)
 
+    it("completes against the whole command line", function()
+        local win = cmdline.open ""
+
+        local function complete(line)
+            vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { line })
+            vim.api.nvim_win_set_cursor(win.win, { 1, #line })
+            local start = cmdline.complete(1, "")
+            return cmdline.complete(0, line:sub(start + 1)), start
+        end
+
+        local items, start = complete "lua vim."
+        assert.are.equal(4, start, "completion should start after the command")
+        assert.is_true(
+            vim.tbl_contains(items, "vim.api"),
+            "lua fields should keep their table prefix"
+        )
+        items = complete "e tests/pl"
+        assert.is_true(
+            vim.tbl_contains(items, "tests/plenary/"),
+            "paths should complete"
+        )
+        items = complete "help api"
+        assert.is_true(vim.tbl_contains(items, "api"), "help tags should complete")
+        items = complete "lu"
+        assert.is_true(vim.tbl_contains(items, "lua"), "commands should complete")
+    end)
+
     it(
         "executes the command on confirm and records it in the cmdline history",
         function()
