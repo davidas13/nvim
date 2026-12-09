@@ -30,7 +30,7 @@ local function close_inputs()
     vim.o.cmdheight = 1
 end
 
-local function bar_window()
+local function statusline_window()
     for _, win in ipairs(vim.api.nvim_list_wins()) do
         if vim.b[vim.api.nvim_win_get_buf(win)].cmdline_statusline then
             return win
@@ -89,7 +89,7 @@ describe("cmdline input", function()
                 "cmdheight should be restored after the input closes"
             )
             assert.is_nil(
-                bar_window(),
+                statusline_window(),
                 "the mirrored statusline should close with the input"
             )
         end
@@ -97,30 +97,37 @@ describe("cmdline input", function()
 
     it("mirrors the parent statusline one row above the input", function()
         local parent = vim.api.nvim_get_current_win()
-        local statusline = vim.wo[parent].statusline
+        local saved_statusline = vim.wo[parent].statusline
         vim.wo[parent].statusline = "TESTBAR"
         local win = cmdline.open ""
-        local bar = bar_window()
-        assert.is_not_nil(bar, "a statusline window should be open")
-        local config = vim.api.nvim_win_get_config(bar)
-        assert.are.equal(1, config.height, "the bar should be one row tall")
+        local statusline = statusline_window()
+        assert.is_not_nil(statusline, "a statusline window should be open")
+        local config = vim.api.nvim_win_get_config(statusline)
+        assert.are.equal(
+            1,
+            config.height,
+            "the statusline should be one row tall"
+        )
         assert.are.equal(
             vim.o.lines - 2,
             config.row,
-            "the bar should sit right above the input"
+            "the statusline should sit right above the input"
         )
-        assert.is_false(config.focusable, "the bar should not take focus")
+        assert.is_false(
+            config.focusable,
+            "the statusline should not take focus"
+        )
         assert.are.same(
             { "TESTBAR" },
             vim.api.nvim_buf_get_lines(
-                vim.api.nvim_win_get_buf(bar),
+                vim.api.nvim_win_get_buf(statusline),
                 0,
                 -1,
                 false
             ),
-            "the bar text should be mirrored"
+            "the statusline text should be mirrored"
         )
-        vim.wo[parent].statusline = statusline
+        vim.wo[parent].statusline = saved_statusline
         win:close()
     end)
 
@@ -301,6 +308,62 @@ describe("cmdline input", function()
             "ec",
             vim.api.nvim_get_current_line(),
             "down past the newest should restore the typed line"
+        )
+    end)
+
+    it("maps C-c to cancel like the native cmdline", function()
+        local win = cmdline.open ""
+        local found
+        for _, mode in ipairs { "n", "i" } do
+            for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, mode)) do
+                if map.lhs:lower() == "<c-c>" then
+                    found = map
+                end
+            end
+        end
+        assert.is_truthy(found, "C-c should be mapped in the input")
+        -- feedkeys treats C-c as an interrupt, so the mapping is invoked here.
+        local ok, err = pcall(found.callback, {})
+        assert.is_true(
+            ok,
+            "the cancel action should not error: " .. tostring(err)
+        )
+        vim.wait(200, function()
+            return not win:valid()
+        end)
+        assert.is_falsy(win:valid(), "cancel should close the input")
+        assert.is_nil(vim.g.cmdline_side, "cancel must not execute a command")
+    end)
+
+    it("leaves C-r to the prompt buffer register insertion", function()
+        cmdline.open ""
+        for _, mode in ipairs { "n", "i" } do
+            for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, mode)) do
+                assert.is_true(
+                    map.lhs:lower() ~= "<c-r>",
+                    "no mapping should shadow native <C-r> register insertion"
+                )
+            end
+        end
+    end)
+
+    it("confirms from visual mode", function()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "let g:cmdline_confirm = 7" }
+        )
+        keys "V<CR>"
+        vim.wait(200, function()
+            return vim.g.cmdline_confirm == 7
+        end)
+        assert.are.equal(
+            7,
+            vim.g.cmdline_confirm,
+            "CR in visual mode should confirm the line"
         )
     end)
 

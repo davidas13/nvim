@@ -13,18 +13,29 @@ M.config = {
     symbol_style = "icon",
 }
 
-local function file_icon()
-    local ok, icons = pcall(require, "mini.icons")
-    return ok and icons.get("file", "file") or ":"
+-- The symbol updates on every keystroke, so resolve each icon once.
+local icon_cache = {}
+
+---@param category string
+---@param name string
+---@return string
+local function cached_icon(category, name)
+    local key = category .. ":" .. name
+    if icon_cache[key] == nil then
+        local ok, icons = pcall(require, "mini.icons")
+        icon_cache[key] = ok and icons.get(category, name) or ":"
+    end
+    return icon_cache[key]
 end
 
 local symbols = {
     help = "?",
     option = "⚙",
-    file = file_icon,
+    file = function()
+        return cached_icon("file", "file")
+    end,
     lua = function()
-        local ok, icons = pcall(require, "mini.icons")
-        return ok and icons.get("filetype", "lua") or ":"
+        return cached_icon("filetype", "lua")
     end,
 }
 
@@ -130,7 +141,7 @@ function M.complete(findstart, base)
 end
 
 --- Paint the evaluated statusline of `parent` on `buf`, one extmark per
---- highlight segment so the bar keeps its colors.
+--- highlight segment so the statusline keeps its colors.
 ---@param buf integer
 ---@param parent integer
 local function paint_statusline(buf, parent)
@@ -159,7 +170,7 @@ end
 
 --- Show the statusline of `parent` on the row above the input. The global
 --- statusline belongs to the focused window, and a float cannot sit below it,
---- so the bar is mirrored instead of kept in place.
+--- so the statusline is mirrored instead of kept in place.
 ---@param parent integer
 ---@return integer? win
 local function open_statusline(parent)
@@ -193,15 +204,18 @@ function M.open(prefix)
     -- stacked in the same order as the native cmdline.
     local cmdheight = vim.o.cmdheight
     vim.o.cmdheight = 0
-    local bar = open_statusline(parent)
+    local statusline = open_statusline(parent)
     local win = snacks.input({
         prompt = "",
         default = prefix,
         win = {
+            keys = {
+                c_ctrl_c = { "<c-c>", "cancel", mode = { "i", "n" } },
+            },
             on_close = function()
                 vim.o.cmdheight = cmdheight
-                if bar and vim.api.nvim_win_is_valid(bar) then
-                    pcall(vim.api.nvim_win_close, bar, true)
+                if statusline and vim.api.nvim_win_is_valid(statusline) then
+                    pcall(vim.api.nvim_win_close, statusline, true)
                 end
             end,
         },
