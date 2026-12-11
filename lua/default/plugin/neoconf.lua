@@ -7,6 +7,17 @@ vim.pack.add {
 -- }}}
 
 -- Setup ------------------------------------------------------------------- {{{
+-- neoconf 1.4.0 calls lspconfig's private _available_servers in its setup
+-- health check. Current lspconfig only exposes available_servers, so the
+-- check crashes unless astrolsp is reordered after this module.
+local lsputil = package.loaded["lspconfig.util"]
+if
+    lsputil
+    and lsputil._available_servers == nil
+    and lsputil.available_servers
+then
+    lsputil._available_servers = lsputil.available_servers
+end
 require("neoconf").setup()
 
 -- Settings bridge. astrolsp registers servers through vim.lsp.config, a path
