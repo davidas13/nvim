@@ -96,27 +96,29 @@ function M.messages()
 end
 
 local scan_segment
+local last_replacement = ""
 
---- Flags of a substitute command, or nil when the text is not one with a
---- closing delimiter. Only the c flag matters to the caller.
+--- Flags and replacement of a substitute command, or nil when the text is
+--- not one with a closing delimiter.
 ---@param text string
----@return string?
+---@return string?, string?
 local function substitute_flags(text)
     local range, rest = text:match "^(.-)s([^%w%s].*)$"
     if not range or not range:match "^[%s%d%.,%+%-$%%'<>]*$" then
-        return nil
+        return nil, nil
     end
     local delim = rest:sub(1, 1)
     local body = rest:sub(2)
     local _, after_pattern = scan_segment(body, 1, delim)
     if not after_pattern then
-        return nil
+        return nil, nil
     end
-    local _, after_replacement = scan_segment(body, after_pattern, delim)
+    local replacement, after_replacement =
+        scan_segment(body, after_pattern, delim)
     if not after_replacement then
-        return nil
+        return nil, nil
     end
-    return body:sub(after_replacement)
+    return body:sub(after_replacement), replacement
 end
 
 local function execute(text)
@@ -141,7 +143,10 @@ local function execute(text)
             vim.log.levels.WARN
         )
     end
-    local flags = substitute_flags(command)
+    local flags, replacement = substitute_flags(command)
+    if replacement ~= nil then
+        last_replacement = replacement
+    end
     local mode = flags and flags:find("c", 1, true) and "nt" or "ntx"
     vim.api.nvim_feedkeys(":" .. command .. "\r", mode, false)
 end
@@ -389,11 +394,32 @@ end
 scan_segment = function(body, start, delim)
     local chars = {}
     local i = start
+    local class_start
     while i <= #body do
         local char = body:sub(i, i)
-        if char == "\\" and body:sub(i + 1, i + 1) == delim then
+        local next_char = body:sub(i + 1, i + 1)
+        if char == "\\" and next_char == "\\" then
+            chars[#chars + 1] = "\\\\"
+            i = i + 2
+        elseif char == "\\" and next_char == delim then
             chars[#chars + 1] = delim
             i = i + 2
+        elseif class_start then
+            chars[#chars + 1] = char
+            -- A ] right after [ or [^ is a literal member, not the close.
+            local first_member = i == class_start + 1
+                or (
+                    i == class_start + 2
+                    and body:sub(class_start + 1, class_start + 1) == "^"
+                )
+            if char == "]" and not first_member then
+                class_start = nil
+            end
+            i = i + 1
+        elseif char == "[" then
+            class_start = i
+            chars[#chars + 1] = char
+            i = i + 1
         elseif char == delim then
             return table.concat(chars), i + 1
         else
@@ -404,34 +430,117 @@ scan_segment = function(body, start, delim)
     return table.concat(chars), nil
 end
 
---- Expand whole-match references in a replacement. Escapes the preview does
---- not expand (capture groups, case folds, \r) return nil so the caller can
---- fall back to highlighting the pattern instead of showing wrong text.
+--- The pattern that actually runs, with case sensitivity resolved. An
+--- explicit \c or \C in the pattern wins. Otherwise the i and I flags win,
+--- then ignorecase and smartcase. A delimiter the scanner unescaped is
+--- re-escaped when it would be a regex metacharacter.
+---@param pattern string
+---@param flags string
+---@param delim string
+---@return string
+local function effective_pattern(pattern, flags, delim)
+    local pat = pattern
+    if delim:match "[%.%[%]%(%)%*%+%-%?%^%$%|%~%#]" then
+        local out = {}
+        for i = 1, #pat do
+            local char = pat:sub(i, i)
+            out[#out + 1] = char == delim and ("\\" .. delim) or char
+        end
+        pat = table.concat(out)
+    end
+    if pat:find "\\[cC]" then
+        return pat
+    end
+    local sensitive = true
+    if flags:find("i", 1, true) then
+        sensitive = false
+    elseif not flags:find("I", 1, true) and vim.o.ignorecase then
+        sensitive = vim.o.smartcase and pat:find "%u" ~= nil or false
+    end
+    return (sensitive and "\\C" or "\\c") .. pat
+end
+
+--- Expand references in a replacement: &, \0, \1 to \9, ~ for the previous
+--- replacement, \t, \\, and the case folds \u \l \U \L \E. Escapes the
+--- preview does not expand (\r, \n, \=) return nil so the caller can fall
+--- back to highlighting the pattern instead of showing wrong text.
 ---@param replacement string
 ---@param matched string
+---@param groups string[]
 ---@return string?
-local function expand_replacement(replacement, matched)
+local function expand_replacement(replacement, matched, groups)
     local out = {}
+    local fold_mode
+    local fold_first
+    local function push(text)
+        if text == "" then
+            return
+        end
+        if fold_mode or fold_first then
+            local first = text:sub(1, 1)
+            local rest = text:sub(2)
+            if
+                fold_first == "upper"
+                or (not fold_first and fold_mode == "upper")
+            then
+                first = first:upper()
+            elseif
+                fold_first == "lower"
+                or (not fold_first and fold_mode == "lower")
+            then
+                first = first:lower()
+            end
+            if fold_mode == "upper" then
+                rest = rest:upper()
+            elseif fold_mode == "lower" then
+                rest = rest:lower()
+            end
+            fold_first = nil
+            out[#out + 1] = first .. rest
+        else
+            out[#out + 1] = text
+        end
+    end
     local i = 1
     while i <= #replacement do
         local char = replacement:sub(i, i)
         if char == "&" then
-            out[#out + 1] = matched
+            push(matched)
+            i = i + 1
+        elseif char == "~" then
+            push(last_replacement)
             i = i + 1
         elseif char == "\\" then
             local next_char = replacement:sub(i + 1, i + 1)
             if next_char == "0" then
-                out[#out + 1] = matched
+                push(matched)
+            elseif next_char:match "^[1-9]$" then
+                -- groups follows matchlist layout, whole match at index 1.
+                push(groups[tonumber(next_char) + 1] or "")
             elseif next_char == "&" then
-                out[#out + 1] = "&"
+                push "&"
+            elseif next_char == "\\" then
+                push "\\"
+            elseif next_char == "t" then
+                push "\t"
+            elseif next_char == "u" then
+                fold_first = "upper"
+            elseif next_char == "l" then
+                fold_first = "lower"
+            elseif next_char == "U" then
+                fold_mode = "upper"
+            elseif next_char == "L" then
+                fold_mode = "lower"
+            elseif next_char == "E" then
+                fold_mode = nil
             elseif next_char == "" then
-                out[#out + 1] = "\\"
+                push "\\"
             else
                 return nil
             end
             i = i + 2
         else
-            out[#out + 1] = char
+            push(char)
             i = i + 1
         end
     end
@@ -451,32 +560,63 @@ local function update_preview(text, ctx)
     end
     vim.api.nvim_buf_clear_namespace(ctx.buf, preview_ns, 0, -1)
     local range, rest = text:match "^(.-)s([^%w%s].*)$"
-    if not range then
-        return
+    local pattern, replacement, flags, delim
+    if rest then
+        delim = rest:sub(1, 1)
+        local body = rest:sub(2)
+        local after_pattern
+        pattern, after_pattern = scan_segment(body, 1, delim)
+        if after_pattern then
+            local after_replacement
+            replacement, after_replacement =
+                scan_segment(body, after_pattern, delim)
+            flags = after_replacement and body:sub(after_replacement) or ""
+        end
+    else
+        -- Repeat forms reuse the last substitute: :s with only flags, and :&
+        local repeat_range, repeat_flags = text:match "^(.-)s([%a%d]*)$"
+        if not repeat_range then
+            repeat_range, repeat_flags = text:match "^(.-)&([%a%d]*)$"
+        end
+        if not repeat_range then
+            return
+        end
+        range = repeat_range
+        flags = repeat_flags
+        pattern = vim.fn.getreg "/"
+        replacement = last_replacement
+        delim = "/"
     end
     local first, last = resolve_range(range, ctx)
     if not first then
         return
     end
-    local delim = rest:sub(1, 1)
-    local body = rest:sub(2)
-    local pattern, after_pattern = scan_segment(body, 1, delim)
-    local replacement, flags
-    if after_pattern then
-        local after_replacement
-        replacement, after_replacement =
-            scan_segment(body, after_pattern, delim)
-        flags = after_replacement and body:sub(after_replacement) or ""
+    if pattern == "" then
+        pattern = vim.fn.getreg "/"
     end
     if pattern == "" then
         return
     end
-    local ok, regex = pcall(vim.regex, pattern)
+    flags = flags or ""
+    local flag_letters, flag_count_text = flags:match "^([%a]*)(%d*)"
+    local flag_count = tonumber(flag_count_text) or 0
+    if flag_count > 0 then
+        -- A count after the flags substitutes that many lines starting at
+        -- the last line of the range.
+        first, last = last, math.min(ctx.linecount, last + flag_count - 1)
+    end
+    local effective = effective_pattern(pattern, flag_letters, delim)
+    local ok = pcall(vim.regex, effective)
     if not ok then
         return
     end
+    local global = flag_letters:find("g", 1, true) ~= nil
+    if vim.o.gdefault then
+        global = not global
+    end
     local preview_replacement = replacement ~= nil
-        and expand_replacement(replacement, "") ~= nil
+        and not flag_letters:find("n", 1, true)
+        and expand_replacement(replacement, "", {}) ~= nil
     -- Concealing needs conceallevel, which is 0 by default, so hide the
     -- matched text with a group whose foreground matches the IncSearch
     -- background instead. Redefined per paint so colorscheme changes apply.
@@ -497,35 +637,49 @@ local function update_preview(text, ctx)
         local line = vim.api.nvim_buf_get_lines(ctx.buf, row - 1, row, false)[1]
             or ""
         local matches = {}
-        -- match_str takes no init offset and reports indices inside the
-        -- string it receives, so scan the remainder and shift by pos.
+        -- match() with a start offset treats that offset as the line start
+        -- for ^, so later matches search through a wrapped pattern that
+        -- consumes the real prefix first. Patterns with backreferences
+        -- keep the plain search, since the wrapper would renumber them.
+        local has_backref = effective:find "\\[1-9]" ~= nil
         local pos = 0
         while pos <= #line do
-            local start, finish = regex:match_str(line:sub(pos + 1))
-            if not start then
+            local search = effective
+            local search_pos = pos
+            if pos > 0 and not has_backref then
+                search = "^.\\{"
+                    .. pos
+                    .. "}\\zs.\\{-}\\zs\\("
+                    .. effective
+                    .. "\\)"
+                search_pos = 0
+            end
+            local ok_match, start =
+                pcall(vim.fn.match, line, search, search_pos)
+            if not ok_match or start == -1 then
                 break
             end
-            start = start + pos
-            finish = finish + pos
-            if finish == start then
-                finish = start + 1
-            end
-            matches[#matches + 1] = { start, finish }
-            pos = finish
+            local ml = vim.fn.matchlist(line, effective, start)
+            local finish = start + #(ml[1] or "")
+            matches[#matches + 1] = { start, finish, ml }
+            pos = finish == start and start + 1 or finish
         end
         for index, match in ipairs(matches) do
             -- Above the selection replay priority, or the Visual marks
             -- painted first would swallow the match highlight.
             local opts = {
-                end_col = match[2],
+                end_col = match[2] == match[1]
+                        and math.min(match[1] + 1, #line)
+                    or match[2],
                 hl_group = "IncSearch",
                 priority = 5000,
                 strict = false,
             }
             if preview_replacement then
-                if flags:find "g" or index == 1 then
+                if global or index == 1 then
                     local matched = line:sub(match[1] + 1, match[2])
-                    local expanded = expand_replacement(replacement, matched)
+                    local expanded =
+                        expand_replacement(replacement, matched, match[3])
                     -- Hide the matched text and overlay the replacement.
                     -- virt_text_replace is not an extmark option, so the
                     -- preview pairs a hiding mark with an overlay mark.

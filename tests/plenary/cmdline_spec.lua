@@ -896,6 +896,236 @@ describe("cmdline input", function()
         )
     end)
 
+    local function preview_marks_for(parent)
+        local found = {}
+        for _, mark in
+            ipairs(
+                vim.api.nvim_buf_get_extmarks(
+                    parent,
+                    -1,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        do
+            if mark[4].hl_group == "IncSearch" then
+                found[#found + 1] =
+                    { mark[2], mark[3], mark[4].end_row, mark[4].end_col }
+            end
+        end
+        return found
+    end
+
+    local function replacement_texts_for(parent)
+        local found = {}
+        for _, mark in
+            ipairs(
+                vim.api.nvim_buf_get_extmarks(
+                    parent,
+                    -1,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        do
+            local text = (
+                mark[4].conceal ~= nil
+                or mark[4].hl_group == "CmdlineSubstitutePreview"
+            )
+                    and ""
+                or mark[4].virt_text and mark[4].virt_text[1][1]
+            if text ~= nil then
+                found[#found + 1] = {
+                    mark[2],
+                    mark[3],
+                    mark[4].end_row,
+                    mark[4].end_col,
+                    text,
+                }
+            end
+        end
+        table.sort(found, function(a, b)
+            if a[1] ~= b[1] then
+                return a[1] < b[1]
+            elseif a[2] ~= b[2] then
+                return a[2] < b[2]
+            end
+            return a[5] < b[5]
+        end)
+        return found
+    end
+
+    it("previews matches honoring ignorecase and the i flag", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "FOO foo Foo" })
+        local parent = vim.api.nvim_get_current_buf()
+        local saved_ignorecase = vim.o.ignorecase
+        local saved_smartcase = vim.o.smartcase
+        vim.o.ignorecase = true
+        vim.o.smartcase = false
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s/foo" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 0, 0, 0, 3 }, { 0, 4, 0, 7 }, { 0, 8, 0, 11 } },
+            preview_marks_for(parent),
+            "ignorecase should match every case variant"
+        )
+        vim.o.ignorecase = false
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s/foo/X/gi" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            {
+                { 0, 0, 0, 3, "" },
+                { 0, 0, 0, 3, "X" },
+                { 0, 4, 0, 7, "" },
+                { 0, 4, 0, 7, "X" },
+                { 0, 8, 0, 11, "" },
+                { 0, 8, 0, 11, "X" },
+            },
+            replacement_texts_for(parent),
+            "the i flag should match every case variant"
+        )
+        vim.o.ignorecase = saved_ignorecase
+        vim.o.smartcase = saved_smartcase
+    end)
+
+    it("previews capture groups and case folds in the replacement", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "local a local b" })
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { [[%s/\(local\) \(a\)/[\2|\1]/]] }
+        )
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 0, 0, 0, 7, "" }, { 0, 0, 0, 7, "[a|local]" } },
+            replacement_texts_for(parent),
+            "group references should expand in the preview"
+        )
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "say hello world" })
+        vim.api.nvim_buf_set_lines(parent, 0, -1, false, { "say hello world" })
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { [[%s/\(hello\)/\u\1/]] })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 0, 4, 0, 9, "" }, { 0, 4, 0, 9, "Hello" } },
+            replacement_texts_for(parent),
+            "\\u should uppercase the next character in the preview"
+        )
+    end)
+
+    it("previews tilde as the previous replacement", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo bar" })
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s,foo,XXX," })
+        keys "<CR>"
+        vim.wait(200, function()
+            return vim.api.nvim_buf_get_lines(parent, 0, 1, false)[1]
+                == "XXX bar"
+        end)
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s,bar,~," })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 0, 4, 0, 7, "" }, { 0, 4, 0, 7, "XXX" } },
+            replacement_texts_for(parent),
+            "tilde should preview the previous replacement text"
+        )
+    end)
+
+    it("previews an empty pattern from the search register", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo bar foo" })
+        local parent = vim.api.nvim_get_current_buf()
+        local saved_search = vim.fn.getreg "/"
+        vim.fn.setreg("/", "bar")
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s//BAZ" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 0, 4, 0, 7, "" }, { 0, 4, 0, 7, "BAZ" } },
+            replacement_texts_for(parent),
+            "an empty pattern should preview the search register pattern"
+        )
+        vim.fn.setreg("/", saved_search)
+    end)
+
+    it("does not match anchors in the middle of a line", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foobarbar" })
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s/foo\\|^bar" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 0, 0, 0, 3 } },
+            preview_marks_for(parent),
+            "^ should only match at the real start of the line"
+        )
+    end)
+
+    it("honors gdefault, the n flag, and a count after flags", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo foo" })
+        local parent = vim.api.nvim_get_current_buf()
+        local saved_gdefault = vim.o.gdefault
+        vim.o.gdefault = true
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s,foo,FOO," })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            {
+                { 0, 0, 0, 3, "" },
+                { 0, 0, 0, 3, "FOO" },
+                { 0, 4, 0, 7, "" },
+                { 0, 4, 0, 7, "FOO" },
+            },
+            replacement_texts_for(parent),
+            "gdefault should preview every match without the g flag"
+        )
+        vim.o.gdefault = saved_gdefault
+
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s,foo,FOO,n" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            {},
+            replacement_texts_for(parent),
+            "the n flag should suppress the replacement preview"
+        )
+        assert.are.same(
+            { { 0, 0, 0, 3 }, { 0, 4, 0, 7 } },
+            preview_marks_for(parent),
+            "the n flag should still highlight the pattern matches"
+        )
+    end)
+
+    it("limits the preview by a count after the flags", function()
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "a", "a", "a", "a", "a", "a" }
+        )
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "2,3s/a/X/2" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            {
+                { 2, 0, 2, 1, "" },
+                { 2, 0, 2, 1, "X" },
+                { 3, 0, 3, 1, "" },
+                { 3, 0, 3, 1, "X" },
+            },
+            replacement_texts_for(parent),
+            "count 2 after flags should preview lines 3 and 4"
+        )
+    end)
+
     it(
         "substitutes on the selection and recalls the marks range on a new selection",
         function()
