@@ -273,22 +273,22 @@ describe("cmdline input", function()
         local win = cmdline.open ""
         vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "ec" })
 
-        keys "<Up>"
+        keys "<PageUp>"
         assert.are.equal(
             "help options",
             vim.api.nvim_get_current_line(),
-            "up should recall the newest history entry"
+            "pageup should recall the newest entry regardless of prefix"
         )
         assert.are.equal(
             "%#SnacksInputTitle#? ",
             vim.wo[win.win].statuscolumn,
             "the symbol should follow the recalled command"
         )
-        keys "<Up>"
+        keys "<PageUp>"
         assert.are.equal(
             "lua print(99)",
             vim.api.nvim_get_current_line(),
-            "up again should recall the older entry"
+            "pageup again should recall the older entry"
         )
         assert.are.equal(
             "%#SnacksInputTitle#"
@@ -297,17 +297,115 @@ describe("cmdline input", function()
             vim.wo[win.win].statuscolumn,
             "the symbol should follow to the lua glyph"
         )
-        keys "<Down>"
+        keys "<PageDown>"
         assert.are.equal(
             "help options",
             vim.api.nvim_get_current_line(),
-            "down should return to the newer entry"
+            "pagedown should return to the newer entry"
         )
-        keys "<Down>"
+        keys "<PageDown>"
         assert.are.equal(
             "ec",
             vim.api.nvim_get_current_line(),
-            "down past the newest should restore the typed line"
+            "pagedown past the newest should restore the typed line"
+        )
+
+        vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "hel" })
+        keys "<Up>"
+        assert.are.equal(
+            "help options",
+            vim.api.nvim_get_current_line(),
+            "up should search history by the typed prefix"
+        )
+        keys "<Up>"
+        assert.are.equal(
+            "help options",
+            vim.api.nvim_get_current_line(),
+            "up should stay when no older entry matches the prefix"
+        )
+        keys "<Down>"
+        assert.are.equal(
+            "hel",
+            vim.api.nvim_get_current_line(),
+            "down past the match should restore the typed prefix"
+        )
+    end)
+
+    it(
+        "moves the cursor with C-a C-b and C-e like the native cmdline",
+        function()
+            local win = cmdline.open ""
+            vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "hello world" })
+            vim.api.nvim_win_set_cursor(win.win, { 1, 5 })
+
+            keys "<C-e>"
+            -- The x feedkeys exit insert mode afterwards, which pulls the
+            -- cursor one cell back from the insertion end position.
+            assert.are.equal(
+                10,
+                vim.api.nvim_win_get_cursor(win.win)[2],
+                "C-e should move the cursor to the end of the line"
+            )
+            keys "<C-b>"
+            assert.are.equal(
+                0,
+                vim.api.nvim_win_get_cursor(win.win)[2],
+                "C-b should move the cursor to the start of the line"
+            )
+            vim.api.nvim_win_set_cursor(win.win, { 1, 5 })
+            keys "<C-a>"
+            assert.are.equal(
+                0,
+                vim.api.nvim_win_get_cursor(win.win)[2],
+                "C-a should move the cursor to the start of the line"
+            )
+        end
+    )
+
+    it("cancels from insert mode with a single Esc", function()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "let g:cmdline_side = 1" }
+        )
+        keys "i<Esc>"
+        vim.wait(200, function()
+            return vim.bo.filetype ~= "snacks_input"
+        end)
+        assert.is_true(
+            vim.bo.filetype ~= "snacks_input",
+            "one Esc in insert mode should close the input, actual filetype: "
+                .. vim.bo.filetype
+        )
+        assert.is_nil(
+            vim.g.cmdline_side,
+            "cancel from insert mode must not execute the command"
+        )
+    end)
+
+    it("asks for confirmation on each match with the c flag", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo foo foo" })
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s/foo/FOO/gc" })
+        -- Confirm the input, wait for the scheduled callback to queue the
+        -- cmdline, then queue the answers so both process in one batch.
+        vim.api.nvim_feedkeys(
+            vim.api.nvim_replace_termcodes("<CR>", true, false, true),
+            "x",
+            false
+        )
+        vim.wait(200, function()
+            return vim.bo.filetype ~= "snacks_input"
+        end)
+        vim.api.nvim_feedkeys("yny", "mt", false)
+        vim.api.nvim_feedkeys("", "x", false)
+        assert.are.same(
+            { "FOO foo FOO" },
+            vim.api.nvim_buf_get_lines(0, 0, -1, false),
+            "y answers should substitute only the confirmed matches"
         )
     end)
 
@@ -607,6 +705,194 @@ describe("cmdline input", function()
             { { 0, 0, 0, 2 }, { 1, 0, 1, 2 } },
             visual_marks(),
             "a blockwise selection should highlight the same columns per line"
+        )
+    end)
+
+    it(
+        "previews substitute matches in the selected range while typing",
+        function()
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+                "local a local b",
+                "local c",
+                "local d",
+            })
+            local parent = vim.api.nvim_get_current_buf()
+            vim.api.nvim_win_set_cursor(0, { 1, 0 })
+            keys "Vj:"
+            vim.wait(200, function()
+                return vim.bo.filetype == "snacks_input"
+            end)
+
+            local function preview_marks()
+                local found = {}
+                for _, mark in
+                    ipairs(
+                        vim.api.nvim_buf_get_extmarks(
+                            parent,
+                            -1,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                    )
+                do
+                    if mark[4].hl_group == "IncSearch" then
+                        found[#found + 1] = {
+                            mark[2],
+                            mark[3],
+                            mark[4].end_row,
+                            mark[4].end_col,
+                        }
+                    end
+                end
+                return found
+            end
+
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'<,'>s,local" })
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+            assert.are.same(
+                { { 0, 0, 0, 5 }, { 0, 8, 0, 13 }, { 1, 0, 1, 5 } },
+                preview_marks(),
+                "typed pattern matches inside the range should highlight"
+            )
+
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'<,'>s,local," })
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+            local function replacement_marks()
+                local found = {}
+                for _, mark in
+                    ipairs(
+                        vim.api.nvim_buf_get_extmarks(
+                            parent,
+                            -1,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                    )
+                do
+                    local text = (
+                        mark[4].conceal ~= nil
+                        or mark[4].hl_group == "CmdlineSubstitutePreview"
+                    )
+                            and ""
+                        or mark[4].virt_text and mark[4].virt_text[1][1]
+                    if text ~= nil then
+                        found[#found + 1] = {
+                            mark[2],
+                            mark[3],
+                            mark[4].end_row,
+                            mark[4].end_col,
+                            text,
+                        }
+                    end
+                end
+                table.sort(found, function(a, b)
+                    if a[1] ~= b[1] then
+                        return a[1] < b[1]
+                    elseif a[2] ~= b[2] then
+                        return a[2] < b[2]
+                    end
+                    return a[5] < b[5]
+                end)
+                return found
+            end
+            assert.are.same(
+                { { 0, 0, 0, 5, "" }, { 1, 0, 1, 5, "" } },
+                replacement_marks(),
+                "an empty replacement should hide the first match per line"
+            )
+
+            vim.api.nvim_buf_set_lines(
+                0,
+                0,
+                -1,
+                false,
+                { "'<,'>s,local,LOKAL" }
+            )
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+            assert.are.same(
+                {
+                    { 0, 0, 0, 5, "" },
+                    { 0, 0, 0, 5, "LOKAL" },
+                    { 1, 0, 1, 5, "" },
+                    { 1, 0, 1, 5, "LOKAL" },
+                },
+                replacement_marks(),
+                "only the first match per line should preview the replacement"
+            )
+
+            vim.api.nvim_buf_set_lines(
+                0,
+                0,
+                -1,
+                false,
+                { "'<,'>s,local,LOKAL,g" }
+            )
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+            assert.are.same(
+                {
+                    { 0, 0, 0, 5, "" },
+                    { 0, 0, 0, 5, "LOKAL" },
+                    { 0, 8, 0, 13, "" },
+                    { 0, 8, 0, 13, "LOKAL" },
+                    { 1, 0, 1, 5, "" },
+                    { 1, 0, 1, 5, "LOKAL" },
+                },
+                replacement_marks(),
+                "the g flag should preview the replacement on every match"
+            )
+
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'<,'>s/(local" })
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+            assert.are.same(
+                {},
+                preview_marks(),
+                "an invalid regex should clear the preview without erroring"
+            )
+
+            keys "<Esc><Esc>"
+            vim.wait(200, function()
+                return vim.bo.filetype ~= "snacks_input"
+            end)
+            assert.are.same(
+                {},
+                preview_marks(),
+                "the preview should clear when the input closes"
+            )
+        end
+    )
+
+    it("previews substitute matches over the whole buffer for %s", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+            "local a",
+            "x local b",
+        })
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s/local" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        local found = {}
+        for _, mark in
+            ipairs(
+                vim.api.nvim_buf_get_extmarks(
+                    parent,
+                    -1,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        do
+            if mark[4].hl_group == "IncSearch" then
+                found[#found + 1] =
+                    { mark[2], mark[3], mark[4].end_row, mark[4].end_col }
+            end
+        end
+        assert.are.same(
+            { { 0, 0, 0, 5 }, { 1, 2, 1, 7 } },
+            found,
+            "a % range should preview matches on every line"
         )
     end)
 

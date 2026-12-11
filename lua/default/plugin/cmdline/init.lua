@@ -95,6 +95,30 @@ function M.messages()
     vim.api.nvim_win_set_cursor(0, { vim.api.nvim_buf_line_count(buf), 0 })
 end
 
+local scan_segment
+
+--- Flags of a substitute command, or nil when the text is not one with a
+--- closing delimiter. Only the c flag matters to the caller.
+---@param text string
+---@return string?
+local function substitute_flags(text)
+    local range, rest = text:match "^(.-)s([^%w%s].*)$"
+    if not range or not range:match "^[%s%d%.,%+%-$%%'<>]*$" then
+        return nil
+    end
+    local delim = rest:sub(1, 1)
+    local body = rest:sub(2)
+    local _, after_pattern = scan_segment(body, 1, delim)
+    if not after_pattern then
+        return nil
+    end
+    local _, after_replacement = scan_segment(body, after_pattern, delim)
+    if not after_replacement then
+        return nil
+    end
+    return body:sub(after_replacement)
+end
+
 local function execute(text)
     -- The Ex abbreviation :mes and friends resolve to :messages too.
     local word = text:match "^[%d,%.%+%-%s]*([%a]+)%s*$"
@@ -106,10 +130,20 @@ local function execute(text)
     end
     -- Run through the native cmdline so history and @: registration match a
     -- typed command, errors included. Noremap keeps the colon from reopening
-    -- this input, x executes before the confirm returns, and only the first
-    -- line runs, as the native cmdline holds one line.
+    -- this input, and x executes before the confirm returns. Commands that
+    -- ask per match (the c flag) stay queued instead, so the prompt can
+    -- wait for real answers in the main loop. Only the first line runs, as
+    -- the native cmdline holds one line.
     local command = text:match "^[^\n]*"
-    vim.api.nvim_feedkeys(":" .. command .. "\r", "ntx", false)
+    if #command < #text then
+        vim.notify(
+            "Command spans multiple lines, only the first line runs",
+            vim.log.levels.WARN
+        )
+    end
+    local flags = substitute_flags(command)
+    local mode = flags and flags:find("c", 1, true) and "nt" or "ntx"
+    vim.api.nvim_feedkeys(":" .. command .. "\r", mode, false)
 end
 
 --- Complete against the whole command line, not just the current token.
@@ -288,6 +322,270 @@ local function clear_selection(sel)
     end
 end
 
+local preview_ns =
+    vim.api.nvim_create_namespace "default.plugin.cmdline.preview"
+
+--- One range atom with an optional offset, like `.`, `$`, `3`, `'<`, or `.+2`.
+---@param atom string
+---@param ctx {first: integer, last: integer, current: integer, linecount: integer}
+---@return integer?
+local function range_atom(atom, ctx)
+    local sign, offset = atom:match "([%+%-])(%d*)$"
+    local base = atom:gsub("[%+%-]%d*$", "")
+    local value
+    if base == "." then
+        value = ctx.current
+    elseif base == "$" then
+        value = ctx.linecount
+    elseif base == "'<" then
+        value = ctx.first
+    elseif base == "'>" then
+        value = ctx.last
+    elseif base:match "^%d+$" then
+        value = tonumber(base)
+    else
+        return nil
+    end
+    if sign then
+        local step = offset == "" and 1 or tonumber(offset)
+        value = value + (sign == "-" and -step or step)
+    end
+    return value
+end
+
+--- Resolve the range typed before an `s` command to first and last lines.
+--- Covers %, marks, numbers, dot, and dollar forms. Anything else returns
+--- nil so the preview stays silent for unrecognized commands.
+---@param range string
+---@param ctx {first: integer, last: integer, current: integer, linecount: integer}
+---@return integer?, integer?
+local function resolve_range(range, ctx)
+    local text = range:gsub("%s+", "")
+    if text == "" then
+        return ctx.current, ctx.current
+    elseif text == "%" then
+        return 1, ctx.linecount
+    elseif text == "'<,'>" then
+        return ctx.first, ctx.last
+    end
+    local left, right = text:match "^([^,]+),([^,]+)$"
+    local first = range_atom(left or text, ctx)
+    local last = range_atom(right or text, ctx)
+    if not first or not last then
+        return nil, nil
+    end
+    if first > last then
+        first, last = last, first
+    end
+    return math.max(first, 1), math.min(last, ctx.linecount)
+end
+
+--- Scan one delimiter-separated segment of a substitute command. An escaped
+--- delimiter joins the segment as a literal character.
+---@param body string
+---@param start integer
+---@param delim string
+---@return string, integer?
+scan_segment = function(body, start, delim)
+    local chars = {}
+    local i = start
+    while i <= #body do
+        local char = body:sub(i, i)
+        if char == "\\" and body:sub(i + 1, i + 1) == delim then
+            chars[#chars + 1] = delim
+            i = i + 2
+        elseif char == delim then
+            return table.concat(chars), i + 1
+        else
+            chars[#chars + 1] = char
+            i = i + 1
+        end
+    end
+    return table.concat(chars), nil
+end
+
+--- Expand whole-match references in a replacement. Escapes the preview does
+--- not expand (capture groups, case folds, \r) return nil so the caller can
+--- fall back to highlighting the pattern instead of showing wrong text.
+---@param replacement string
+---@param matched string
+---@return string?
+local function expand_replacement(replacement, matched)
+    local out = {}
+    local i = 1
+    while i <= #replacement do
+        local char = replacement:sub(i, i)
+        if char == "&" then
+            out[#out + 1] = matched
+            i = i + 1
+        elseif char == "\\" then
+            local next_char = replacement:sub(i + 1, i + 1)
+            if next_char == "0" then
+                out[#out + 1] = matched
+            elseif next_char == "&" then
+                out[#out + 1] = "&"
+            elseif next_char == "" then
+                out[#out + 1] = "\\"
+            else
+                return nil
+            end
+            i = i + 2
+        else
+            out[#out + 1] = char
+            i = i + 1
+        end
+    end
+    return table.concat(out)
+end
+
+--- Paint the native inccommand preview for a substitute command. While the
+--- pattern is typed, every match is highlighted. Once the replacement
+--- starts, the matches that would change show the replacement text instead,
+--- first match per line unless the g flag is present. The delimiter is free,
+--- comma included.
+---@param text string
+---@param ctx {buf: integer, first: integer, last: integer, current: integer, linecount: integer}
+local function update_preview(text, ctx)
+    if not vim.api.nvim_buf_is_valid(ctx.buf) then
+        return
+    end
+    vim.api.nvim_buf_clear_namespace(ctx.buf, preview_ns, 0, -1)
+    local range, rest = text:match "^(.-)s([^%w%s].*)$"
+    if not range then
+        return
+    end
+    local first, last = resolve_range(range, ctx)
+    if not first then
+        return
+    end
+    local delim = rest:sub(1, 1)
+    local body = rest:sub(2)
+    local pattern, after_pattern = scan_segment(body, 1, delim)
+    local replacement, flags
+    if after_pattern then
+        local after_replacement
+        replacement, after_replacement =
+            scan_segment(body, after_pattern, delim)
+        flags = after_replacement and body:sub(after_replacement) or ""
+    end
+    if pattern == "" then
+        return
+    end
+    local ok, regex = pcall(vim.regex, pattern)
+    if not ok then
+        return
+    end
+    local preview_replacement = replacement ~= nil
+        and expand_replacement(replacement, "") ~= nil
+    -- Concealing needs conceallevel, which is 0 by default, so hide the
+    -- matched text with a group whose foreground matches the IncSearch
+    -- background instead. Redefined per paint so colorscheme changes apply.
+    local hide_group
+    if preview_replacement then
+        local incsearch =
+            vim.api.nvim_get_hl(0, { name = "IncSearch", link = false })
+        if incsearch.bg then
+            vim.api.nvim_set_hl(
+                0,
+                "CmdlineSubstitutePreview",
+                { fg = incsearch.bg, bg = incsearch.bg }
+            )
+            hide_group = "CmdlineSubstitutePreview"
+        end
+    end
+    for row = first, last do
+        local line = vim.api.nvim_buf_get_lines(ctx.buf, row - 1, row, false)[1]
+            or ""
+        local matches = {}
+        -- match_str takes no init offset and reports indices inside the
+        -- string it receives, so scan the remainder and shift by pos.
+        local pos = 0
+        while pos <= #line do
+            local start, finish = regex:match_str(line:sub(pos + 1))
+            if not start then
+                break
+            end
+            start = start + pos
+            finish = finish + pos
+            if finish == start then
+                finish = start + 1
+            end
+            matches[#matches + 1] = { start, finish }
+            pos = finish
+        end
+        for index, match in ipairs(matches) do
+            -- Above the selection replay priority, or the Visual marks
+            -- painted first would swallow the match highlight.
+            local opts = {
+                end_col = match[2],
+                hl_group = "IncSearch",
+                priority = 5000,
+                strict = false,
+            }
+            if preview_replacement then
+                if flags:find "g" or index == 1 then
+                    local matched = line:sub(match[1] + 1, match[2])
+                    local expanded = expand_replacement(replacement, matched)
+                    -- Hide the matched text and overlay the replacement.
+                    -- virt_text_replace is not an extmark option, so the
+                    -- preview pairs a hiding mark with an overlay mark.
+                    local hide_opts = {
+                        end_col = match[2],
+                        priority = 5000,
+                        strict = false,
+                    }
+                    if hide_group then
+                        hide_opts.hl_group = hide_group
+                    else
+                        hide_opts.conceal = ""
+                        hide_opts.hl_group = "IncSearch"
+                    end
+                    vim.api.nvim_buf_set_extmark(
+                        ctx.buf,
+                        preview_ns,
+                        row - 1,
+                        match[1],
+                        hide_opts
+                    )
+                    if expanded ~= "" then
+                        vim.api.nvim_buf_set_extmark(
+                            ctx.buf,
+                            preview_ns,
+                            row - 1,
+                            match[1],
+                            {
+                                end_col = match[2],
+                                priority = 5000,
+                                strict = false,
+                                virt_text = { { expanded, "IncSearch" } },
+                                virt_text_pos = "overlay",
+                            }
+                        )
+                    end
+                    opts = nil
+                else
+                    opts = nil
+                end
+            end
+            if opts then
+                vim.api.nvim_buf_set_extmark(
+                    ctx.buf,
+                    preview_ns,
+                    row - 1,
+                    match[1],
+                    opts
+                )
+            end
+        end
+    end
+end
+
+local function clear_preview(buf)
+    if vim.api.nvim_buf_is_valid(buf) then
+        vim.api.nvim_buf_clear_namespace(buf, preview_ns, 0, -1)
+    end
+end
+
 --- Open the command line input, prefilled with an optional Ex range.
 ---@param prefix? string
 ---@return snacks.win?
@@ -300,6 +598,8 @@ function M.open(prefix)
     -- Capture while the keymap still runs in Visual mode; entering the input
     -- float ends it.
     local selection = capture_selection()
+    local parent_buf = vim.api.nvim_get_current_buf()
+    local parent_line = vim.api.nvim_win_get_cursor(parent)[1]
     -- The statusline takes the last row while cmdheight is 1. Dropping it to 0
     -- frees the two bottom rows for the mirrored statusline and the input,
     -- stacked in the same order as the native cmdline.
@@ -315,6 +615,7 @@ function M.open(prefix)
             },
             on_close = function()
                 clear_selection(selection)
+                clear_preview(parent_buf)
                 vim.o.cmdheight = cmdheight
                 if statusline and vim.api.nvim_win_is_valid(statusline) then
                     pcall(vim.api.nvim_win_close, statusline, true)
@@ -335,42 +636,62 @@ function M.open(prefix)
     vim.bo[win.buf].omnifunc = complete
     vim.bo[win.buf].completefunc = complete
     paint_selection(selection)
+    local function refresh_preview()
+        if not win.buf or not vim.api.nvim_buf_is_valid(win.buf) then
+            return
+        end
+        local text = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
+        update_preview(text, {
+            buf = parent_buf,
+            first = selection and selection.row1 or parent_line,
+            last = selection and selection.row2 or parent_line,
+            current = parent_line,
+            linecount = vim.api.nvim_buf_line_count(parent_buf),
+        })
+    end
+    refresh_preview()
     update_symbol(win)
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
         buffer = win.buf,
         callback = function()
             update_symbol(win)
+            refresh_preview()
         end,
     })
     -- Navigate the native : history, so entries are shared with q:, @: and
-    -- across sessions. The line being typed is kept and restored when stepping
-    -- past the newest entry.
+    -- across sessions. Up and Down search by the current line as a prefix,
+    -- like the native cmdline. PageUp and PageDown step without searching.
+    -- Edited lines are kept per position, so stepping away and back does
+    -- not lose them.
     local position = 0
-    local stash = ""
+    local saved = {}
     local function recall(text)
         vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { text })
         vim.api.nvim_win_set_cursor(win.win, { 1, #text })
         update_symbol(win)
     end
-    local function step(delta)
+    local function step(delta, plain)
         if not win.win or not vim.api.nvim_win_is_valid(win.win) then
             return
         end
-        if position == 0 then
-            if delta > 0 then
+        saved[position] = vim.api.nvim_get_current_line()
+        local prefix = plain and "" or saved[position]
+        local index = position + delta
+        while index <= -1 do
+            local entry = vim.fn.histget(":", index)
+            if entry == "" then
+                break
+            end
+            if prefix == "" or entry:sub(1, #prefix) == prefix then
+                position = index
+                recall(saved[position] or entry)
                 return
             end
-            stash = vim.api.nvim_get_current_line()
+            index = index + delta
         end
-        if delta < 0 then
-            local entry = vim.fn.histget(":", position - 1)
-            if entry ~= "" then
-                position = position - 1
-                recall(entry)
-            end
-        else
-            position = position + 1
-            recall(position == 0 and stash or vim.fn.histget(":", position))
+        if delta > 0 and position < 0 then
+            position = 0
+            recall(saved[0] or "")
         end
     end
     vim.keymap.set({ "i", "n" }, "<Up>", function()
@@ -379,12 +700,48 @@ function M.open(prefix)
     vim.keymap.set({ "i", "n" }, "<Down>", function()
         step(1)
     end, { buffer = win.buf, silent = true })
+    vim.keymap.set({ "i", "n" }, "<PageUp>", function()
+        step(-1, true)
+    end, { buffer = win.buf, silent = true })
+    vim.keymap.set({ "i", "n" }, "<PageDown>", function()
+        step(1, true)
+    end, { buffer = win.buf, silent = true })
+    -- Cmdline cursor keys. In Insert mode these keys insert text there, so
+    -- the prompt buffer needs the cmdline meaning mapped explicitly.
+    local function move_cursor(to_end)
+        if not win.win or not vim.api.nvim_win_is_valid(win.win) then
+            return
+        end
+        local line = vim.api.nvim_get_current_line()
+        vim.api.nvim_win_set_cursor(win.win, { 1, to_end and #line or 0 })
+    end
+    vim.keymap.set({ "i", "n" }, "<C-b>", function()
+        move_cursor(false)
+    end, { buffer = win.buf, silent = true })
+    vim.keymap.set({ "i", "n" }, "<C-a>", function()
+        move_cursor(false)
+    end, { buffer = win.buf, silent = true })
+    vim.keymap.set({ "i", "n" }, "<C-e>", function()
+        move_cursor(true)
+    end, { buffer = win.buf, silent = true })
+    -- One Esc cancels from Insert too, like the native cmdline. An open
+    -- completion popup takes the first Esc instead.
+    vim.keymap.set("i", "<Esc>", function()
+        if vim.fn.pumvisible() == 1 then
+            win:execute "cmp_close"
+        else
+            win:execute "cancel"
+        end
+    end, { buffer = win.buf, silent = true })
     return win
 end
 
 vim.keymap.set("n", ":", function()
     local count = vim.v.count
-    M.open(count > 0 and (".,.+" .. (count - 1)) or "")
+    local prefix = count > 1 and (".,.+" .. (count - 1))
+        or count == 1 and "."
+        or ""
+    M.open(prefix)
 end, { desc = "Command line", silent = true })
 
 -- The marks prefill matches the native cmdline, so a recalled substitute
