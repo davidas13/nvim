@@ -96,19 +96,20 @@ function M.messages()
 end
 
 local function execute(text)
-    vim.fn.histadd(":", text)
     -- The Ex abbreviation :mes and friends resolve to :messages too.
     local word = text:match "^[%d,%.%+%-%s]*([%a]+)%s*$"
     local messages = "messages"
     if word and #word >= 3 and messages:sub(1, #word) == word then
+        vim.fn.histadd(":", text)
         M.messages()
         return
     end
-    local ok, err = pcall(vim.cmd, text)
-    if not ok then
-        -- vim.cmd appends a Lua traceback, the cmdline shows only the message.
-        vim.notify(err:match "^[^\n]*", vim.log.levels.ERROR)
-    end
+    -- Run through the native cmdline so history and @: registration match a
+    -- typed command, errors included. Noremap keeps the colon from reopening
+    -- this input, x executes before the confirm returns, and only the first
+    -- line runs, as the native cmdline holds one line.
+    local command = text:match "^[^\n]*"
+    vim.api.nvim_feedkeys(":" .. command .. "\r", "ntx", false)
 end
 
 --- Complete against the whole command line, not just the current token.
@@ -190,6 +191,103 @@ local function open_statusline(parent)
     })
 end
 
+local visual_ns = vim.api.nvim_create_namespace "default.plugin.cmdline.visual"
+
+--- Snapshot of the visual selection. The native cmdline keeps the selection
+--- highlighted while the command is typed, but the input float takes the
+--- focus, which ends Visual mode in the parent window, so the highlight is
+--- replayed as Visual extmarks until the input closes.
+---@return {buf: integer, mode: string, row1: integer, col1: integer, row2: integer, col2: integer}?
+local function capture_selection()
+    local mode = vim.fn.mode()
+    if mode ~= "v" and mode ~= "V" and mode ~= "\22" then
+        return nil
+    end
+    local start = vim.fn.getpos "v"
+    local finish = vim.fn.getpos "."
+    local row1, col1 = start[2], start[3] - 1
+    local row2, col2 = finish[2], finish[3] - 1
+    if row1 > row2 or (row1 == row2 and col1 > col2) then
+        row1, col1, row2, col2 = row2, col2, row1, col1
+    end
+    return {
+        buf = vim.api.nvim_get_current_buf(),
+        mode = mode,
+        row1 = row1,
+        col1 = col1,
+        row2 = row2,
+        col2 = col2,
+    }
+end
+
+---@param buf integer
+---@param row integer
+---@return integer
+local function line_length(buf, row)
+    local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1]
+    return line and #line or 0
+end
+
+--- Redraw the captured selection as Visual highlights in its own buffer.
+---@param sel? {buf: integer, mode: string, row1: integer, col1: integer, row2: integer, col2: integer}
+local function paint_selection(sel)
+    if not sel or not vim.api.nvim_buf_is_valid(sel.buf) then
+        return
+    end
+    if sel.mode == "V" then
+        for row = sel.row1, sel.row2 do
+            vim.api.nvim_buf_set_extmark(sel.buf, visual_ns, row - 1, 0, {
+                end_col = line_length(sel.buf, row),
+                hl_group = "Visual",
+                strict = false,
+            })
+        end
+    elseif sel.mode == "\22" then
+        local col1 = math.min(sel.col1, sel.col2)
+        local col2 = math.max(sel.col1, sel.col2)
+        for row = sel.row1, sel.row2 do
+            local length = line_length(sel.buf, row)
+            if length > 0 then
+                vim.api.nvim_buf_set_extmark(
+                    sel.buf,
+                    visual_ns,
+                    row - 1,
+                    math.min(col1, length - 1),
+                    {
+                        end_col = math.min(col2 + 1, length),
+                        hl_group = "Visual",
+                        strict = false,
+                    }
+                )
+            end
+        end
+    else
+        vim.api.nvim_buf_set_extmark(
+            sel.buf,
+            visual_ns,
+            sel.row1 - 1,
+            sel.col1,
+            {
+                end_row = sel.row2 - 1,
+                end_col = math.min(
+                    sel.col2 + 1,
+                    line_length(sel.buf, sel.row2)
+                ),
+                hl_group = "Visual",
+                strict = false,
+            }
+        )
+    end
+end
+
+--- Drop the replayed selection highlight.
+---@param sel? {buf: integer, mode: string, row1: integer, col1: integer, row2: integer, col2: integer}
+local function clear_selection(sel)
+    if sel and vim.api.nvim_buf_is_valid(sel.buf) then
+        vim.api.nvim_buf_clear_namespace(sel.buf, visual_ns, 0, -1)
+    end
+end
+
 --- Open the command line input, prefilled with an optional Ex range.
 ---@param prefix? string
 ---@return snacks.win?
@@ -199,6 +297,9 @@ function M.open(prefix)
         return
     end
     local parent = vim.api.nvim_get_current_win()
+    -- Capture while the keymap still runs in Visual mode; entering the input
+    -- float ends it.
+    local selection = capture_selection()
     -- The statusline takes the last row while cmdheight is 1. Dropping it to 0
     -- frees the two bottom rows for the mirrored statusline and the input,
     -- stacked in the same order as the native cmdline.
@@ -213,6 +314,7 @@ function M.open(prefix)
                 c_ctrl_c = { "<c-c>", "cancel", mode = { "i", "n" } },
             },
             on_close = function()
+                clear_selection(selection)
                 vim.o.cmdheight = cmdheight
                 if statusline and vim.api.nvim_win_is_valid(statusline) then
                     pcall(vim.api.nvim_win_close, statusline, true)
@@ -232,6 +334,7 @@ function M.open(prefix)
     win.opts.bo.completefunc = complete
     vim.bo[win.buf].omnifunc = complete
     vim.bo[win.buf].completefunc = complete
+    paint_selection(selection)
     update_symbol(win)
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
         buffer = win.buf,
@@ -284,12 +387,10 @@ vim.keymap.set("n", ":", function()
     M.open(count > 0 and (".,.+" .. (count - 1)) or "")
 end, { desc = "Command line", silent = true })
 
+-- The marks prefill matches the native cmdline, so a recalled substitute
+-- reapplies to the current selection instead of the typed line numbers.
 vim.keymap.set("x", ":", function()
-    local first, last = vim.fn.line "v", vim.fn.line "."
-    if first > last then
-        first, last = last, first
-    end
-    M.open(first .. "," .. last)
+    M.open "'<,'>"
 end, { desc = "Command line range", silent = true })
 -- }}}
 return M

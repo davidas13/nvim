@@ -452,21 +452,19 @@ describe("cmdline input", function()
         )
     end)
 
-    it("reports a failing command instead of raising", function()
-        local messages = {}
-        local notify = vim.notify
-        vim.notify = function(message)
-            messages[#messages + 1] = message
-        end
+    it("reports a failing command in the message area", function()
         cmdline.open ""
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "NoSuchCommand" })
         keys "<CR>"
         vim.wait(200, function()
-            return #messages > 0
+            local output = vim.api.nvim_exec2("messages", { output = true }).output
+                or ""
+            return output:find("NoSuchCommand", 1, true) ~= nil
         end)
-        vim.notify = notify
+        local output = vim.api.nvim_exec2("messages", { output = true }).output
+            or ""
         assert.is_truthy(
-            messages[1] and messages[1]:find "NoSuchCommand",
+            output:find("NoSuchCommand", 1, true),
             "the error should name the failing command"
         )
     end)
@@ -485,7 +483,7 @@ describe("cmdline input", function()
         )
     end)
 
-    it("opens from visual mode with the selected range", function()
+    it("opens from visual mode with the visual marks as range", function()
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one", "two", "three" })
         vim.api.nvim_win_set_cursor(0, { 1, 0 })
         keys "Vj:"
@@ -495,9 +493,187 @@ describe("cmdline input", function()
             "the colon key should open the snacks input"
         )
         assert.are.equal(
-            "1,2",
+            "'<,'>",
             vim.api.nvim_get_current_line(),
-            "the selected lines should prefill the range"
+            "the visual marks should prefill the range like the native cmdline"
+        )
+    end)
+
+    it("keeps the selection highlighted while the input is open", function()
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "foo one", "foo two", "foo three" }
+        )
+        local parent = vim.api.nvim_get_current_buf()
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        keys "Vj:"
+        vim.wait(200, function()
+            return vim.bo.filetype == "snacks_input"
+        end)
+
+        local function visual_marks()
+            local found = {}
+            for _, mark in
+                ipairs(
+                    vim.api.nvim_buf_get_extmarks(
+                        parent,
+                        -1,
+                        0,
+                        -1,
+                        { details = true }
+                    )
+                )
+            do
+                if mark[4].hl_group == "Visual" then
+                    found[#found + 1] =
+                        { mark[2], mark[3], mark[4].end_row, mark[4].end_col }
+                end
+            end
+            return found
+        end
+
+        assert.are.same(
+            { { 0, 0, 0, 7 }, { 1, 0, 1, 7 } },
+            visual_marks(),
+            "both selected lines should carry the Visual highlight"
+        )
+
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'<,'>s/foo/FOO/" })
+        keys "<CR>"
+        vim.wait(200, function()
+            return vim.api.nvim_buf_get_lines(parent, 0, 1, false)[1]
+                == "FOO one"
+        end)
+        assert.are.same(
+            {},
+            visual_marks(),
+            "the highlight should clear once the input closes"
+        )
+    end)
+
+    it("highlights charwise and blockwise selections precisely", function()
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "foo one", "foo two", "foo three" }
+        )
+        local parent = vim.api.nvim_get_current_buf()
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        keys "ve:"
+        vim.wait(200, function()
+            return vim.bo.filetype == "snacks_input"
+        end)
+        local function visual_marks()
+            local found = {}
+            for _, mark in
+                ipairs(
+                    vim.api.nvim_buf_get_extmarks(
+                        parent,
+                        -1,
+                        0,
+                        -1,
+                        { details = true }
+                    )
+                )
+            do
+                if mark[4].hl_group == "Visual" then
+                    found[#found + 1] =
+                        { mark[2], mark[3], mark[4].end_row, mark[4].end_col }
+                end
+            end
+            return found
+        end
+        assert.are.same(
+            { { 0, 0, 0, 3 } },
+            visual_marks(),
+            "a charwise word should highlight exactly the word"
+        )
+
+        keys "<Esc><Esc>"
+        vim.wait(200, function()
+            return vim.bo.filetype ~= "snacks_input"
+        end)
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        keys "<C-v>lj:"
+        vim.wait(200, function()
+            return vim.bo.filetype == "snacks_input"
+        end)
+        assert.are.same(
+            { { 0, 0, 0, 2 }, { 1, 0, 1, 2 } },
+            visual_marks(),
+            "a blockwise selection should highlight the same columns per line"
+        )
+    end)
+
+    it(
+        "substitutes on the selection and recalls the marks range on a new selection",
+        function()
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+                "foo one",
+                "foo two",
+                "foo three",
+                "foo four",
+            })
+            vim.api.nvim_win_set_cursor(0, { 1, 0 })
+            keys "Vj:"
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'<,'>s/foo/FOO/" })
+            keys "<CR>"
+            vim.wait(200, function()
+                return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]
+                    == "FOO one"
+            end)
+            assert.are.same(
+                { "FOO one", "FOO two", "foo three", "foo four" },
+                vim.api.nvim_buf_get_lines(0, 0, -1, false),
+                "the substitute should only touch the selected lines"
+            )
+            assert.are.equal(
+                "'<,'>s/foo/FOO/",
+                vim.fn.histget(":", -1),
+                "history should keep the marks range, not typed line numbers"
+            )
+
+            vim.api.nvim_win_set_cursor(0, { 3, 0 })
+            keys "Vj:"
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "" })
+            keys "<Up>"
+            assert.are.equal(
+                "'<,'>s/foo/FOO/",
+                vim.api.nvim_get_current_line(),
+                "up should recall the substitute with its marks range"
+            )
+            keys "<CR>"
+            vim.wait(200, function()
+                return vim.api.nvim_buf_get_lines(0, 2, 3, false)[1]
+                    == "FOO three"
+            end)
+            assert.are.same(
+                { "FOO one", "FOO two", "FOO three", "FOO four" },
+                vim.api.nvim_buf_get_lines(0, 0, -1, false),
+                "the recalled substitute should apply to the new selection"
+            )
+        end
+    )
+
+    it("registers the executed command for @: repetition", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo one", "foo two" })
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s/foo/FOO/" })
+        keys "<CR>"
+        vim.wait(200, function()
+            return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] == "FOO one"
+        end)
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo one", "foo two" })
+        keys "@:"
+        assert.are.same(
+            { "FOO one", "FOO two" },
+            vim.api.nvim_buf_get_lines(0, 0, -1, false),
+            "@: should repeat the substitute run through the custom cmdline"
         )
     end)
 end)
