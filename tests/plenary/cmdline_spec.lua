@@ -14,6 +14,55 @@ local function keys(sequence)
     )
 end
 
+local function preview_marks_for(parent)
+    local found = {}
+    for _, mark in
+        ipairs(
+            vim.api.nvim_buf_get_extmarks(parent, -1, 0, -1, { details = true })
+        )
+    do
+        if mark[4].hl_group == "IncSearch" then
+            found[#found + 1] =
+                { mark[2], mark[3], mark[4].end_row, mark[4].end_col }
+        end
+    end
+    return found
+end
+
+local function replacement_texts_for(parent)
+    local found = {}
+    for _, mark in
+        ipairs(
+            vim.api.nvim_buf_get_extmarks(parent, -1, 0, -1, { details = true })
+        )
+    do
+        local text = (
+            mark[4].conceal ~= nil
+            or mark[4].hl_group == "CmdlineSubstitutePreview"
+        )
+                and ""
+            or mark[4].virt_text and mark[4].virt_text[1][1]
+        if text ~= nil then
+            found[#found + 1] = {
+                mark[2],
+                mark[3],
+                mark[4].end_row,
+                mark[4].end_col,
+                text,
+            }
+        end
+    end
+    table.sort(found, function(a, b)
+        if a[1] ~= b[1] then
+            return a[1] < b[1]
+        elseif a[2] ~= b[2] then
+            return a[2] < b[2]
+        end
+        return a[5] < b[5]
+    end)
+    return found
+end
+
 local function close_inputs()
     local wins = vim.api.nvim_list_wins()
     for _, win in ipairs(wins) do
@@ -317,17 +366,99 @@ describe("cmdline input", function()
             vim.api.nvim_get_current_line(),
             "up should search history by the typed prefix"
         )
-        keys "<Up>"
-        assert.are.equal(
-            "help options",
-            vim.api.nvim_get_current_line(),
-            "up should stay when no older entry matches the prefix"
-        )
         keys "<Down>"
         assert.are.equal(
             "hel",
             vim.api.nvim_get_current_line(),
             "down past the match should restore the typed prefix"
+        )
+    end)
+
+    it("keeps the original prefix on repeated Up", function()
+        vim.fn.histadd(":", "helmet one")
+        vim.fn.histadd(":", "lua noise()")
+        vim.fn.histadd(":", "helmet two")
+        local win = cmdline.open ""
+        vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "helm" })
+        keys "<Up>"
+        assert.are.equal(
+            "helmet two",
+            vim.api.nvim_get_current_line(),
+            "up should find the newest entry matching the typed prefix"
+        )
+        keys "<Up>"
+        assert.are.equal(
+            "helmet one",
+            vim.api.nvim_get_current_line(),
+            "a second up should keep searching with the typed prefix"
+        )
+    end)
+
+    it("previews a search address that contains spaces", function()
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "x", "local function a", "c" }
+        )
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "/local function/,$s/local" }
+        )
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 1, 0, 1, 5 } },
+            preview_marks_for(parent),
+            "spaces inside the search address must stay in the pattern"
+        )
+    end)
+
+    it("skips a search address match on the current line", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo", "x", "foo" })
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "/foo/,$s/foo" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 2, 0, 2, 3 } },
+            preview_marks_for(parent),
+            "the current line is skipped, as the / address documents"
+        )
+    end)
+
+    it("resolves a dot range in the parent window for the peek", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "b", "c", "d", "e" })
+        local parent = vim.api.nvim_get_current_buf()
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { ".,+1d" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        local found = {}
+        for _, mark in
+            ipairs(
+                vim.api.nvim_buf_get_extmarks(
+                    parent,
+                    -1,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        do
+            if mark[4].hl_group == "CmdlineRangePeek" then
+                found[#found + 1] = mark[2]
+            end
+        end
+        assert.are.same(
+            { 1, 2 },
+            found,
+            "dot should resolve against the parent cursor, not the prompt"
         )
     end)
 
@@ -1061,67 +1192,6 @@ describe("cmdline input", function()
         )
     end)
 
-    local function preview_marks_for(parent)
-        local found = {}
-        for _, mark in
-            ipairs(
-                vim.api.nvim_buf_get_extmarks(
-                    parent,
-                    -1,
-                    0,
-                    -1,
-                    { details = true }
-                )
-            )
-        do
-            if mark[4].hl_group == "IncSearch" then
-                found[#found + 1] =
-                    { mark[2], mark[3], mark[4].end_row, mark[4].end_col }
-            end
-        end
-        return found
-    end
-
-    local function replacement_texts_for(parent)
-        local found = {}
-        for _, mark in
-            ipairs(
-                vim.api.nvim_buf_get_extmarks(
-                    parent,
-                    -1,
-                    0,
-                    -1,
-                    { details = true }
-                )
-            )
-        do
-            local text = (
-                mark[4].conceal ~= nil
-                or mark[4].hl_group == "CmdlineSubstitutePreview"
-            )
-                    and ""
-                or mark[4].virt_text and mark[4].virt_text[1][1]
-            if text ~= nil then
-                found[#found + 1] = {
-                    mark[2],
-                    mark[3],
-                    mark[4].end_row,
-                    mark[4].end_col,
-                    text,
-                }
-            end
-        end
-        table.sort(found, function(a, b)
-            if a[1] ~= b[1] then
-                return a[1] < b[1]
-            elseif a[2] ~= b[2] then
-                return a[2] < b[2]
-            end
-            return a[5] < b[5]
-        end)
-        return found
-    end
-
     it("previews matches honoring ignorecase and the i flag", function()
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "FOO foo Foo" })
         local parent = vim.api.nvim_get_current_buf()
@@ -1545,6 +1615,9 @@ describe("cmdline input", function()
             { "one", "two foo", "three foo", "four" }
         )
         local parent = vim.api.nvim_get_current_buf()
+        -- The / address skips a match on the current line, so pin the
+        -- cursor to a line without a match first.
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
         cmdline.open ""
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "/foo/,$s/foo" })
         vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })

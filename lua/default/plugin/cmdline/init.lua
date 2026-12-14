@@ -438,6 +438,7 @@ local effective_pattern
 ---@param ctx {first: integer, last: integer, current: integer, linecount: integer}
 ---@return integer?
 local function range_atom(atom, ctx)
+    atom = atom:match "^%s*(.-)%s*$"
     local sign, offset = atom:match "([%+%-])(%d*)$"
     local base = atom:gsub("[%+%-]%d*$", "")
     local value
@@ -461,8 +462,8 @@ local function range_atom(atom, ctx)
     elseif base:match "^%d+$" then
         value = tonumber(base)
     elseif base:sub(1, 1) == "/" or base:sub(1, 1) == "?" then
-        -- Search-pattern address. Scan in the search direction from the
-        -- current line, wrapping like the native address resolution.
+        -- Search-pattern address. Like :h :/* the match on the current
+        -- line is skipped, so the scan starts one line away and wraps.
         local delim = base:sub(1, 1)
         if base:sub(-1) ~= delim or #base < 2 then
             return nil
@@ -475,17 +476,17 @@ local function range_atom(atom, ctx)
         local found
         local order = {}
         if delim == "/" then
-            for row = ctx.current, ctx.linecount do
+            for row = ctx.current + 1, ctx.linecount do
                 order[#order + 1] = row
             end
-            for row = 1, ctx.current - 1 do
+            for row = 1, ctx.current do
                 order[#order + 1] = row
             end
         else
-            for row = ctx.current, 1, -1 do
+            for row = ctx.current - 1, 1, -1 do
                 order[#order + 1] = row
             end
-            for row = ctx.linecount, ctx.current + 1, -1 do
+            for row = ctx.linecount, ctx.current, -1 do
                 order[#order + 1] = row
             end
         end
@@ -523,7 +524,8 @@ end
 ---@param ctx {first: integer, last: integer, current: integer, linecount: integer}
 ---@return integer?, integer?
 local function resolve_range(range, ctx)
-    local text = range:gsub("%s+", "")
+    -- Trim only. Spaces inside a /pat/ address are part of the pattern.
+    local text = range:match "^%s*(.-)%s*$"
     if text == "" then
         return ctx.current, ctx.current
     elseif text == "%" then
@@ -986,11 +988,18 @@ local function update_range_peek(text, buf, selection)
         return
     end
     vim.api.nvim_buf_clear_namespace(buf, peek_ns, 0, -1)
-    -- Parse in the parent buffer context, or % and $ resolve against the
-    -- one-line prompt buffer.
-    local ok, parsed = vim.api.nvim_buf_call(buf, function()
-        return pcall(vim.api.nvim_parse_cmd, text, {})
-    end)
+    -- Parse in a parent window, or % and $ resolve against the one-line
+    -- prompt buffer and . resolves against the prompt cursor.
+    local ok, parsed = true, nil
+    local function parse()
+        ok, parsed = pcall(vim.api.nvim_parse_cmd, text, {})
+    end
+    local parent_win = vim.fn.win_findbuf(buf)[1]
+    if parent_win then
+        vim.api.nvim_win_call(parent_win, parse)
+    else
+        parse()
+    end
     local first, last
     if ok and parsed.range then
         first, last = parsed.range[1], parsed.range[2]
@@ -1029,7 +1038,7 @@ function M.open(prefix)
         return
     end
     local parent = vim.api.nvim_get_current_win()
-    -- Capture while the keymap still runs in Visual mode; entering the input
+    -- Capture while the keymap still runs in Visual mode. Entering the input
     -- float ends it.
     local selection = capture_selection()
     local parent_buf = vim.api.nvim_get_current_buf()
@@ -1192,6 +1201,9 @@ function M.open(prefix)
     -- not lose them.
     local position = 0
     local saved = {}
+    -- The prefix stays the line typed when navigation started, so repeated
+    -- Up keeps searching with it instead of the recalled entry.
+    local search_prefix
     local function recall(text)
         vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { text })
         vim.api.nvim_win_set_cursor(win.win, { 1, #text })
@@ -1201,8 +1213,11 @@ function M.open(prefix)
         if not win.win or not vim.api.nvim_win_is_valid(win.win) then
             return
         end
+        if position == 0 and delta < 0 then
+            search_prefix = vim.api.nvim_get_current_line()
+        end
         saved[position] = vim.api.nvim_get_current_line()
-        local prefix = plain and "" or saved[position]
+        local prefix = plain and "" or (search_prefix or "")
         local index = position + delta
         while index <= -1 do
             local entry = vim.fn.histget(":", index)
@@ -1218,6 +1233,7 @@ function M.open(prefix)
         end
         if delta > 0 and position < 0 then
             position = 0
+            search_prefix = nil
             recall(saved[0] or "")
         end
     end
