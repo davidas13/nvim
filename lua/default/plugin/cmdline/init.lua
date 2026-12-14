@@ -121,28 +121,59 @@ local function substitute_flags(text)
     return body:sub(after_replacement), replacement
 end
 
+-- Native cmdlines also update the previous replacement used by tilde.
+-- CmdlineLeave still exposes the departed line through getcmdline.
+vim.api.nvim_create_autocmd("CmdlineLeave", {
+    callback = function()
+        local _, replacement = substitute_flags(vim.fn.getcmdline())
+        if replacement ~= nil then
+            last_replacement = replacement
+        end
+    end,
+})
+
 local function execute(text)
-    -- The Ex abbreviation :mes and friends resolve to :messages too.
-    local word = text:match "^[%d%.,%+%-$%%'<>%s]*([%a]+)%s*$"
+    -- A multiline paste or register insertion holds several commands at
+    -- once. Refuse instead of executing whichever fragment is first.
+    if text:find("\n", 1, true) then
+        vim.notify(
+            "Refusing to execute a multiline command from the prompt",
+            vim.log.levels.WARN
+        )
+        return
+    end
+    -- The Ex abbreviation :mes and friends resolve to :messages too, with
+    -- an optional range, a silent prefix, a trailing comment, or a bar
+    -- suffix that runs after the message buffer opens.
+    local body = text:match "^[%d%.,%+%-$%%'<>%s]*(.+)$"
+    local stripped = body
+        and (body:match "^silent%s+(.+)$" or body:match "^sil%s+(.+)$" or body)
+    local word, remainder
+    if stripped then
+        word, remainder = stripped:match "^([%a]+)(.*)$"
+    end
     local messages = "messages"
     if word and #word >= 3 and messages:sub(1, #word) == word then
-        vim.fn.histadd(":", text)
-        M.messages()
-        return
+        remainder = remainder or ""
+        if remainder:match "^%s*$" or remainder:match "^%s*\"" then
+            vim.fn.histadd(":", text)
+            M.messages()
+            return
+        end
+        local suffix = remainder:match "^%s*|%s*(.+)$"
+        if suffix then
+            vim.fn.histadd(":", text)
+            M.messages()
+            execute(suffix)
+            return
+        end
     end
     -- Run through the native cmdline so history and @: registration match a
     -- typed command, errors included. Noremap keeps the colon from reopening
     -- this input, and x executes before the confirm returns. Commands that
     -- ask per match (the c flag) stay queued instead, so the prompt can
-    -- wait for real answers in the main loop. Only the first line runs, as
-    -- the native cmdline holds one line.
-    local command = text:match "^[^\n]*"
-    if #command < #text then
-        vim.notify(
-            "Command spans multiple lines, only the first line runs",
-            vim.log.levels.WARN
-        )
-    end
+    -- wait for real answers in the main loop.
+    local command = text
     local flags, replacement = substitute_flags(command)
     if replacement ~= nil then
         last_replacement = replacement
@@ -794,6 +825,19 @@ function M.open(prefix)
     local cmdheight = vim.o.cmdheight
     vim.o.cmdheight = 0
     local statusline = open_statusline(parent)
+    -- The mirrored statusline belongs to the parent window. Close it with
+    -- the parent instead of painting a dead window until the input ends.
+    local parent_closed_autocmd = vim.api.nvim_create_autocmd("WinClosed", {
+        pattern = tostring(parent),
+        callback = function()
+            if statusline and vim.api.nvim_win_is_valid(statusline) then
+                pcall(vim.api.nvim_win_close, statusline, true)
+            end
+        end,
+    })
+    -- Last typed text, kept so a cancelled line can enter history like the
+    -- native cmdline does on Esc and C-c.
+    local cancelled_text = ""
     local win = snacks.input({
         prompt = "",
         default = prefix,
@@ -803,6 +847,7 @@ function M.open(prefix)
                 c_ctrl_c = { "<c-c>", "cancel", mode = { "i", "n" } },
             },
             on_close = function()
+                pcall(vim.api.nvim_del_autocmd, parent_closed_autocmd)
                 clear_selection(selection)
                 clear_preview(parent_buf)
                 vim.o.cmdheight = cmdheight
@@ -812,14 +857,26 @@ function M.open(prefix)
             end,
         },
     }, function(text)
-        if text and text ~= "" then
+        if not text then
+            if cancelled_text:match "%S" then
+                vim.fn.histadd(":", cancelled_text)
+            end
+            return
+        end
+        if text ~= "" then
             -- Snacks restores the parent window before confirming, unless
             -- it was closed while the input was open. Land on a window
-            -- showing the parent buffer so the command acts there.
+            -- showing the parent buffer so the command acts there, and
+            -- refuse to run it in some other buffer when none is left.
             local target = vim.fn.win_findbuf(parent_buf)[1]
-            if target and vim.api.nvim_win_is_valid(target) then
-                vim.api.nvim_set_current_win(target)
+            if not target or not vim.api.nvim_win_is_valid(target) then
+                vim.notify(
+                    "Parent window closed, command not executed",
+                    vim.log.levels.WARN
+                )
+                return
             end
+            vim.api.nvim_set_current_win(target)
             execute(text)
         end
     end)
@@ -837,6 +894,7 @@ function M.open(prefix)
             return
         end
         local text = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
+        cancelled_text = text
         update_preview(text, {
             buf = parent_buf,
             first = selection and selection.row1 or parent_line,
@@ -957,9 +1015,11 @@ function M.open(prefix)
     -- In Normal mode of the prompt, C-r would redo. Route it through Insert
     -- mode instead, where it inserts a register like the native cmdline.
     vim.keymap.set("n", "<C-r>", function()
+        -- The i flag puts these at the front of the typeahead, ahead of
+        -- keys that were already queued behind the original C-r.
         vim.api.nvim_feedkeys(
             "i" .. vim.api.nvim_replace_termcodes("<C-r>", true, false, true),
-            "mt",
+            "mit",
             false
         )
     end, { buffer = win.buf, silent = true })

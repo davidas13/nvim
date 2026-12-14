@@ -523,8 +523,7 @@ describe("cmdline input", function()
         end
     )
 
-    it("discards the command when cancelled", function()
-        local history = vim.fn.histget(":", -1)
+    it("discards the command when cancelled but keeps it in history", function()
         local win = cmdline.open ""
         vim.api.nvim_buf_set_lines(
             0,
@@ -533,17 +532,72 @@ describe("cmdline input", function()
             false,
             { "let g:cmdline_side = 1" }
         )
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
         keys "<Esc><Esc>"
         vim.wait(200, function()
-            return not win:valid()
+            return vim.fn.histget(":", -1) == "let g:cmdline_side = 1"
         end)
         assert.is_nil(vim.g.cmdline_side, "cancel must not execute the command")
         assert.are.equal(
-            history,
+            "let g:cmdline_side = 1",
             vim.fn.histget(":", -1),
-            "cancel must not touch the history"
+            "a cancelled line should enter history like the native cmdline"
         )
         assert.are.equal(1, vim.o.cmdheight, "cancel must restore cmdheight")
+    end)
+
+    it("refuses to execute a multiline prompt", function()
+        local messages = {}
+        local notify = vim.notify
+        vim.notify = function(message, level)
+            messages[#messages + 1] = { message, level }
+        end
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "let g:cmdline_one = 1", "let g:cmdline_two = 2" }
+        )
+        keys "<CR>"
+        vim.wait(200, function()
+            return #messages > 0
+        end)
+        vim.notify = notify
+        assert.is_nil(
+            vim.g.cmdline_one,
+            "no fragment of a multiline command should execute, first line ran"
+        )
+        assert.is_nil(
+            vim.g.cmdline_two,
+            "no fragment of a multiline command should execute, second line ran"
+        )
+        assert.is_truthy(
+            messages[1] and messages[1][1]:find("multiline", 1, true),
+            "the refusal should warn about the multiline command"
+        )
+    end)
+
+    it("runs the suffix after a diverted messages bar", function()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "messages | let g:cmdline_suffix = 5" }
+        )
+        keys "<CR>"
+        vim.wait(200, function()
+            return vim.g.cmdline_suffix == 5
+        end)
+        assert.are.equal(
+            5,
+            vim.g.cmdline_suffix,
+            "the command after the bar should run after the diversion"
+        )
+        vim.g.cmdline_suffix = nil
     end)
 
     it("ignores an empty command", function()
