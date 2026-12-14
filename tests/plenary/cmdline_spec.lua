@@ -433,16 +433,24 @@ describe("cmdline input", function()
         assert.is_nil(vim.g.cmdline_side, "cancel must not execute a command")
     end)
 
-    it("leaves C-r to the prompt buffer register insertion", function()
+    it("leaves insert-mode C-r to register insertion", function()
         cmdline.open ""
-        for _, mode in ipairs { "n", "i" } do
-            for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, mode)) do
-                assert.is_true(
-                    map.lhs:lower() ~= "<c-r>",
-                    "no mapping should shadow native <C-r> register insertion"
-                )
+        for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "i")) do
+            assert.is_true(
+                map.lhs:lower() ~= "<c-r>",
+                "no insert mapping should shadow native <C-r> register insertion"
+            )
+        end
+        local normal_found = false
+        for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
+            if map.lhs:lower() == "<c-r>" then
+                normal_found = true
             end
         end
+        assert.is_true(
+            normal_found,
+            "normal mode should route C-r through insert register insertion"
+        )
     end)
 
     it("confirms from visual mode", function()
@@ -1175,6 +1183,135 @@ describe("cmdline input", function()
             )
         end
     )
+
+    it(
+        "routes a visual-range messages command to the message buffer",
+        function()
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one", "two" })
+            vim.api.nvim_win_set_cursor(0, { 1, 0 })
+            keys "Vj:"
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'<,'>messages" })
+            keys "<CR>"
+            vim.wait(200, function()
+                return vim.bo.filetype == "messages"
+            end)
+            assert.are.equal(
+                "messages",
+                vim.bo.filetype,
+                "a marks range should not stop the messages routing"
+            )
+        end
+    )
+
+    it("highlights empty lines inside the selection replay", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "one", "", "three" })
+        local parent = vim.api.nvim_get_current_buf()
+        local function visual_marks()
+            local found = {}
+            local virtual = {}
+            for _, mark in
+                ipairs(
+                    vim.api.nvim_buf_get_extmarks(
+                        parent,
+                        -1,
+                        0,
+                        -1,
+                        { details = true }
+                    )
+                )
+            do
+                if mark[4].hl_group == "Visual" then
+                    found[#found + 1] =
+                        { mark[2], mark[3], mark[4].end_row, mark[4].end_col }
+                elseif mark[4].virt_text then
+                    virtual[#virtual + 1] = {
+                        mark[2],
+                        mark[3],
+                        mark[4].end_row,
+                        mark[4].end_col,
+                        mark[4].virt_text[1][1],
+                    }
+                end
+            end
+            return found, virtual
+        end
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        keys "Vj:"
+        vim.wait(200, function()
+            return vim.bo.filetype == "snacks_input"
+        end)
+        local linewise, linewise_virtual = visual_marks()
+        assert.are.same(
+            { { 0, 0, 0, 3 }, { 1, 0, 1, 0 } },
+            linewise,
+            "an empty selected line should carry a zero-width clamp mark"
+        )
+        assert.are.same(
+            { { 1, 0, 1, 0, " " } },
+            linewise_virtual,
+            "an empty selected line should draw one virtual highlighted cell"
+        )
+        keys "<Esc><Esc>"
+        vim.wait(200, function()
+            return vim.bo.filetype ~= "snacks_input"
+        end)
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        keys "<C-v>j:"
+        vim.wait(200, function()
+            return vim.bo.filetype == "snacks_input"
+        end)
+        local blockwise, blockwise_virtual = visual_marks()
+        assert.are.same(
+            { { 0, 0, 0, 1 }, { 1, 0, 1, 0 } },
+            blockwise,
+            "an empty line inside a block should carry a clamp mark"
+        )
+        assert.are.same(
+            { { 1, 0, 1, 0, " " } },
+            blockwise_virtual,
+            "an empty line inside a block should draw a virtual highlighted cell"
+        )
+    end)
+
+    it("previews ranges built from named marks", function()
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "local a", "local b", "local c" }
+        )
+        local parent = vim.api.nvim_get_current_buf()
+        vim.api.nvim_buf_set_mark(parent, "a", 1, 0, {})
+        vim.api.nvim_buf_set_mark(parent, "b", 2, 0, {})
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'a,'bs/local" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 0, 0, 0, 5 }, { 1, 0, 1, 5 } },
+            preview_marks_for(parent),
+            "named marks should bound the preview range"
+        )
+    end)
+
+    it("keeps the cursor visible on a long input line", function()
+        local win = cmdline.open ""
+        local long = string.rep("x", 150)
+        vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { long })
+        vim.api.nvim_win_set_cursor(win.win, { 1, 150 })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = win.buf })
+        local leftcol = vim.api.nvim_win_call(win.win, function()
+            return vim.fn.winsaveview().leftcol
+        end)
+        local width = vim.api.nvim_win_get_width(win.win)
+        assert.is_true(
+            leftcol > 0 and 150 < leftcol + width,
+            ("leftcol %d should keep column 150 visible in width %d"):format(
+                leftcol,
+                width
+            )
+        )
+    end)
 
     it("registers the executed command for @: repetition", function()
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo one", "foo two" })

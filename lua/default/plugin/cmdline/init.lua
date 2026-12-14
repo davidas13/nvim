@@ -123,7 +123,7 @@ end
 
 local function execute(text)
     -- The Ex abbreviation :mes and friends resolve to :messages too.
-    local word = text:match "^[%d,%.%+%-%s]*([%a]+)%s*$"
+    local word = text:match "^[%d%.,%+%-$%%'<>%s]*([%a]+)%s*$"
     local messages = "messages"
     if word and #word >= 3 and messages:sub(1, #word) == word then
         vim.fn.histadd(":", text)
@@ -267,6 +267,26 @@ local function line_length(buf, row)
     return line and #line or 0
 end
 
+--- Draw the virtual cells of a selection segment that run past the end of
+--- its line. Extmark ranges clamp to the line text, so the cells beyond it
+--- are drawn as inline virtual spaces instead.
+---@param buf integer
+---@param row integer
+---@param col integer
+---@param count integer
+local function paint_virtual(buf, row, col, count)
+    if count <= 0 then
+        return
+    end
+    vim.api.nvim_buf_set_extmark(buf, visual_ns, row - 1, col, {
+        end_col = col,
+        priority = 4096,
+        strict = false,
+        virt_text = { { string.rep(" ", count), "Visual" } },
+        virt_text_pos = "inline",
+    })
+end
+
 --- Redraw the captured selection as Visual highlights in its own buffer.
 ---@param sel? {buf: integer, mode: string, row1: integer, col1: integer, row2: integer, col2: integer}
 local function paint_selection(sel)
@@ -275,32 +295,36 @@ local function paint_selection(sel)
     end
     if sel.mode == "V" then
         for row = sel.row1, sel.row2 do
+            local length = line_length(sel.buf, row)
             vim.api.nvim_buf_set_extmark(sel.buf, visual_ns, row - 1, 0, {
-                end_col = line_length(sel.buf, row),
+                end_col = math.max(length, 1),
                 hl_group = "Visual",
                 strict = false,
             })
+            -- An empty line still gets one highlighted cell, like native.
+            paint_virtual(sel.buf, row, length, math.max(1 - length, 0))
         end
     elseif sel.mode == "\22" then
         local col1 = math.min(sel.col1, sel.col2)
         local col2 = math.max(sel.col1, sel.col2)
         for row = sel.row1, sel.row2 do
             local length = line_length(sel.buf, row)
-            if length > 0 then
-                vim.api.nvim_buf_set_extmark(
-                    sel.buf,
-                    visual_ns,
-                    row - 1,
-                    math.min(col1, length - 1),
-                    {
-                        end_col = math.min(col2 + 1, length),
-                        hl_group = "Visual",
-                        strict = false,
-                    }
-                )
-            end
+            -- Unclamped on purpose. The mark extends over virtual cells
+            -- past short lines, like the native block highlight.
+            vim.api.nvim_buf_set_extmark(sel.buf, visual_ns, row - 1, col1, {
+                end_col = col2 + 1,
+                hl_group = "Visual",
+                strict = false,
+            })
+            paint_virtual(
+                sel.buf,
+                row,
+                math.min(col1, length),
+                math.max(col2 + 1 - math.max(col1, length), 0)
+            )
         end
     else
+        local last_length = line_length(sel.buf, sel.row2)
         vim.api.nvim_buf_set_extmark(
             sel.buf,
             visual_ns,
@@ -308,14 +332,15 @@ local function paint_selection(sel)
             sel.col1,
             {
                 end_row = sel.row2 - 1,
-                end_col = math.min(
-                    sel.col2 + 1,
-                    line_length(sel.buf, sel.row2)
-                ),
+                end_col = last_length == 0 and 1
+                    or math.min(sel.col2 + 1, last_length),
                 hl_group = "Visual",
                 strict = false,
             }
         )
+        if last_length == 0 then
+            paint_virtual(sel.buf, sel.row2, 0, 1)
+        end
     end
 end
 
@@ -346,6 +371,15 @@ local function range_atom(atom, ctx)
         value = ctx.first
     elseif base == "'>" then
         value = ctx.last
+    elseif base:match "^'[%a']$" then
+        -- Marks live per buffer, and this runs in the input buffer context.
+        local mark_line = vim.api.nvim_buf_call(ctx.buf, function()
+            return vim.fn.getpos(base)[2]
+        end)
+        if mark_line == 0 then
+            return nil
+        end
+        value = mark_line
     elseif base:match "^%d+$" then
         value = tonumber(base)
     else
@@ -764,6 +798,7 @@ function M.open(prefix)
         prompt = "",
         default = prefix,
         win = {
+            expand = false,
             keys = {
                 c_ctrl_c = { "<c-c>", "cancel", mode = { "i", "n" } },
             },
@@ -778,6 +813,13 @@ function M.open(prefix)
         },
     }, function(text)
         if text and text ~= "" then
+            -- Snacks restores the parent window before confirming, unless
+            -- it was closed while the input was open. Land on a window
+            -- showing the parent buffer so the command acts there.
+            local target = vim.fn.win_findbuf(parent_buf)[1]
+            if target and vim.api.nvim_win_is_valid(target) then
+                vim.api.nvim_set_current_win(target)
+            end
             execute(text)
         end
     end)
@@ -803,6 +845,30 @@ function M.open(prefix)
             linecount = vim.api.nvim_buf_line_count(parent_buf),
         })
     end
+    -- Snacks forces leftcol to 0 and widens the window for long input.
+    -- Keep the cursor visible instead, like the native cmdline scrolls.
+    local function follow_cursor()
+        if not win.win or not vim.api.nvim_win_is_valid(win.win) then
+            return
+        end
+        local col = vim.api.nvim_win_get_cursor(win.win)[2]
+        local width = vim.api.nvim_win_get_width(win.win)
+        local view = vim.api.nvim_win_call(win.win, function()
+            return vim.fn.winsaveview()
+        end)
+        local leftcol = view.leftcol or 0
+        local target
+        if col < leftcol then
+            target = col
+        elseif col >= leftcol + width then
+            target = col - width + 11
+        end
+        if target then
+            vim.api.nvim_win_call(win.win, function()
+                vim.fn.winrestview { leftcol = target }
+            end)
+        end
+    end
     refresh_preview()
     update_symbol(win)
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
@@ -810,6 +876,7 @@ function M.open(prefix)
         callback = function()
             update_symbol(win)
             refresh_preview()
+            follow_cursor()
         end,
     })
     -- Navigate the native : history, so entries are shared with q:, @: and
@@ -886,6 +953,15 @@ function M.open(prefix)
         else
             win:execute "cancel"
         end
+    end, { buffer = win.buf, silent = true })
+    -- In Normal mode of the prompt, C-r would redo. Route it through Insert
+    -- mode instead, where it inserts a register like the native cmdline.
+    vim.keymap.set("n", "<C-r>", function()
+        vim.api.nvim_feedkeys(
+            "i" .. vim.api.nvim_replace_termcodes("<C-r>", true, false, true),
+            "mt",
+            false
+        )
     end, { buffer = win.buf, silent = true })
     return win
 end
