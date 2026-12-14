@@ -2,6 +2,12 @@
 -- Routes the `:` key through Snacks.input, so the command line is a real
 -- buffer with Normal, Visual and Insert mode editing. Every other cmdline
 -- entry (`/`, `q:`, `@:`, mappings) keeps the native command line.
+-- Limits versus a native cmdline, by construction: cnoremap, cabbrev, and
+-- <C-\>e mappings cannot run while typing because getcmdline() is empty in
+-- a prompt buffer, Tab opens the completion popup where a second Tab or
+-- C-n accepts (C-l, C-d, and C-a keep their cmdline meanings), and answers
+-- queued ahead for a nested input() prompt can reorder around the
+-- scheduled replay. Interactive typing is unaffected by the last one.
 local snacks = require "snacks"
 
 local M = {}
@@ -386,6 +392,8 @@ end
 local preview_ns =
     vim.api.nvim_create_namespace "default.plugin.cmdline.preview"
 
+local effective_pattern
+
 --- One range atom with an optional offset, like `.`, `$`, `3`, `'<`, or `.+2`.
 ---@param atom string
 ---@param ctx {first: integer, last: integer, current: integer, linecount: integer}
@@ -394,7 +402,7 @@ local function range_atom(atom, ctx)
     local sign, offset = atom:match "([%+%-])(%d*)$"
     local base = atom:gsub("[%+%-]%d*$", "")
     local value
-    if base == "." then
+    if base == "." or (base == "" and sign) then
         value = ctx.current
     elseif base == "$" then
         value = ctx.linecount
@@ -413,6 +421,52 @@ local function range_atom(atom, ctx)
         value = mark_line
     elseif base:match "^%d+$" then
         value = tonumber(base)
+    elseif base:sub(1, 1) == "/" or base:sub(1, 1) == "?" then
+        -- Search-pattern address. Scan in the search direction from the
+        -- current line, wrapping like the native address resolution.
+        local delim = base:sub(1, 1)
+        if base:sub(-1) ~= delim or #base < 2 then
+            return nil
+        end
+        local wanted = effective_pattern(
+            base:sub(2, -2):gsub("\\" .. delim, delim),
+            "",
+            delim
+        )
+        local found
+        local order = {}
+        if delim == "/" then
+            for row = ctx.current, ctx.linecount do
+                order[#order + 1] = row
+            end
+            for row = 1, ctx.current - 1 do
+                order[#order + 1] = row
+            end
+        else
+            for row = ctx.current, 1, -1 do
+                order[#order + 1] = row
+            end
+            for row = ctx.linecount, ctx.current + 1, -1 do
+                order[#order + 1] = row
+            end
+        end
+        for _, row in ipairs(order) do
+            local line = vim.api.nvim_buf_get_lines(
+                ctx.buf,
+                row - 1,
+                row,
+                false
+            )[1] or ""
+            local ok_match, at = pcall(vim.fn.match, line, wanted)
+            if ok_match and at ~= -1 then
+                found = row
+                break
+            end
+        end
+        if not found then
+            return nil
+        end
+        value = found
     else
         return nil
     end
@@ -438,7 +492,30 @@ local function resolve_range(range, ctx)
     elseif text == "'<,'>" then
         return ctx.first, ctx.last
     end
-    local left, right = text:match "^([^,]+),([^,]+)$"
+    -- Split on the comma that is not inside a /pat/ or ?pat? address.
+    local left, right
+    local search_delim
+    local i = 1
+    while i <= #text do
+        local char = text:sub(i, i)
+        if char == "\\" then
+            i = i + 2
+        elseif search_delim then
+            if char == search_delim then
+                search_delim = nil
+            end
+            i = i + 1
+        elseif char == "/" or char == "?" then
+            search_delim = char
+            i = i + 1
+        elseif char == "," then
+            left = text:sub(1, i - 1)
+            right = text:sub(i + 1)
+            break
+        else
+            i = i + 1
+        end
+    end
     local first = range_atom(left or text, ctx)
     local last = range_atom(right or text, ctx)
     if not first or not last then
@@ -503,7 +580,7 @@ end
 ---@param flags string
 ---@param delim string
 ---@return string
-local function effective_pattern(pattern, flags, delim)
+effective_pattern = function(pattern, flags, delim)
     local pat = pattern
     if delim:match "[%.%[%]%(%)%*%+%-%?%^%$%|%~%#]" then
         local out = {}
@@ -588,6 +665,8 @@ local function expand_replacement(replacement, matched, groups)
                 push "\\"
             elseif next_char == "t" then
                 push "\t"
+            elseif next_char == "r" then
+                push "\n"
             elseif next_char == "u" then
                 fold_first = "upper"
             elseif next_char == "l" then
@@ -759,6 +838,21 @@ local function update_preview(text, ctx)
                         hide_opts.conceal = ""
                         hide_opts.hl_group = "IncSearch"
                     end
+                    -- A \r in the replacement splits the line. The first
+                    -- segment overlays the match, the rest hang below it
+                    -- as virtual lines, like the native preview.
+                    local segments = {}
+                    for segment in (expanded .. "\n"):gmatch "(.-)\n" do
+                        segments[#segments + 1] = segment
+                    end
+                    if #segments > 1 then
+                        local virt_lines = {}
+                        for s = 2, #segments do
+                            virt_lines[#virt_lines + 1] =
+                                { { segments[s], "IncSearch" } }
+                        end
+                        hide_opts.virt_lines = virt_lines
+                    end
                     vim.api.nvim_buf_set_extmark(
                         ctx.buf,
                         preview_ns,
@@ -766,7 +860,8 @@ local function update_preview(text, ctx)
                         match[1],
                         hide_opts
                     )
-                    if expanded ~= "" then
+                    if segments[1] ~= "" then
+                        local expanded = segments[1]
                         vim.api.nvim_buf_set_extmark(
                             ctx.buf,
                             preview_ns,

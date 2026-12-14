@@ -1429,6 +1429,68 @@ describe("cmdline input", function()
         )
     end)
 
+    it("previews search-pattern and bare offset ranges", function()
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "one", "two foo", "three foo", "four" }
+        )
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "/foo/,$s/foo" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 1, 4, 1, 7 }, { 2, 6, 2, 9 } },
+            preview_marks_for(parent),
+            "a search address should bound the preview from its match onward"
+        )
+
+        keys "<Esc><Esc>"
+        vim.wait(200, function()
+            return vim.bo.filetype ~= "snacks_input"
+        end)
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { ".,+1s/foo" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { { 1, 4, 1, 7 }, { 2, 6, 2, 9 } },
+            preview_marks_for(parent),
+            "a bare offset should count from the current line"
+        )
+    end)
+
+    it("previews a carriage return split in the replacement", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo bar" })
+        local parent = vim.api.nvim_get_current_buf()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { [[%s/foo/a\rb/]] })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        local split_text
+        for _, mark in
+            ipairs(
+                vim.api.nvim_buf_get_extmarks(
+                    parent,
+                    -1,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        do
+            if mark[4].virt_lines then
+                split_text = mark[4].virt_lines[1][1][1]
+            end
+        end
+        assert.are.equal(
+            "b",
+            split_text,
+            "the part after \\r should hang below the match as a virtual line"
+        )
+    end)
+
     it("registers the executed command for @: repetition", function()
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo one", "foo two" })
         cmdline.open ""
