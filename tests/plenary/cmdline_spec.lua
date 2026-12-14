@@ -1168,8 +1168,15 @@ describe("cmdline input", function()
             { [[%s/\(local\) \(a\)/[\2|\1]/]] }
         )
         vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        -- The replacement is longer than the match, so it splits into an
+        -- overlay head that fits the match and an inline tail that shifts
+        -- the following text instead of covering it.
         assert.are.same(
-            { { 0, 0, 0, 7, "" }, { 0, 0, 0, 7, "[a|local]" } },
+            {
+                { 0, 0, 0, 7, "" },
+                { 0, 0, 0, 7, "[a|loca" },
+                { 0, 7, 0, 7, "l]" },
+            },
             replacement_texts_for(parent),
             "group references should expand in the preview"
         )
@@ -1693,6 +1700,36 @@ describe("cmdline input", function()
             "a pattern with a space should substitute across the selected lines"
         )
     end)
+
+    it(
+        "asks for confirmation on a chained substitute with the c flag",
+        function()
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo bar" })
+            cmdline.open ""
+            vim.api.nvim_buf_set_lines(
+                0,
+                0,
+                -1,
+                false,
+                { "s/foo/X/ | s/bar/Y/c" }
+            )
+            vim.api.nvim_feedkeys(
+                vim.api.nvim_replace_termcodes("<CR>", true, false, true),
+                "x",
+                false
+            )
+            vim.wait(200, function()
+                return vim.bo.filetype ~= "snacks_input"
+            end)
+            vim.api.nvim_feedkeys("y", "mt", false)
+            vim.api.nvim_feedkeys("", "x", false)
+            assert.are.same(
+                { "X Y" },
+                vim.api.nvim_buf_get_lines(0, 0, -1, false),
+                "the chained c prompt should read a queued answer and substitute"
+            )
+        end
+    )
 
     it("registers the executed command for @: repetition", function()
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo one", "foo two" })

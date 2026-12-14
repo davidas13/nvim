@@ -146,6 +146,37 @@ vim.api.nvim_create_autocmd("CmdlineLeave", {
     end,
 })
 
+--- True when any substitute in the line carries the c flag, chained ones
+--- included. The c prompt reads answers from the typeahead, which only works
+--- when the command is queued instead of executed synchronously.
+---@param text string
+---@return boolean
+local function needs_confirmation(text)
+    local init = 1
+    while true do
+        local s, e, delim = text:find("s([^%w%s])", init)
+        if not s then
+            return false
+        end
+        local body = text:sub(e + 1)
+        local _, after_pattern = scan_segment(body, 1, delim)
+        local after_replacement
+        if after_pattern then
+            -- Separate from the call, since `x and f()` keeps one value.
+            _, after_replacement = scan_segment(body, after_pattern, delim)
+        end
+        if after_replacement then
+            local flags = body:sub(after_replacement):match "^([%a]*%d*)"
+            if flags:find("c", 1, true) then
+                return true
+            end
+            init = e + after_replacement
+        else
+            init = e + 1
+        end
+    end
+end
+
 local function execute(text)
     -- A multiline paste or register insertion holds several commands at
     -- once. Refuse instead of executing whichever fragment is first.
@@ -188,11 +219,11 @@ local function execute(text)
     -- ask per match (the c flag) stay queued instead, so the prompt can
     -- wait for real answers in the main loop.
     local command = text
-    local flags, replacement = substitute_flags(command)
+    local _, replacement = substitute_flags(command)
     if replacement ~= nil then
         last_replacement = replacement
     end
-    local mode = flags and flags:find("c", 1, true) and "nt" or "ntx"
+    local mode = needs_confirmation(command) and "nt" or "ntx"
     vim.api.nvim_feedkeys(":" .. command .. "\r", mode, false)
 end
 
@@ -870,19 +901,44 @@ local function update_preview(text, ctx)
                     )
                     if segments[1] ~= "" then
                         local expanded = segments[1]
-                        vim.api.nvim_buf_set_extmark(
-                            ctx.buf,
-                            preview_ns,
-                            row - 1,
-                            match[1],
-                            {
-                                end_col = match[2],
-                                priority = 5000,
-                                strict = false,
-                                virt_text = { { expanded, "IncSearch" } },
-                                virt_text_pos = "overlay",
-                            }
-                        )
+                        -- Overlay draws over the match without shifting the
+                        -- text after it, so only the part that fits goes
+                        -- there. The overflow is inserted inline at the match
+                        -- end, which shifts the following text right like
+                        -- the native preview.
+                        local match_length = match[2] - match[1]
+                        local head = expanded:sub(1, match_length)
+                        local tail = expanded:sub(match_length + 1)
+                        if head ~= "" then
+                            vim.api.nvim_buf_set_extmark(
+                                ctx.buf,
+                                preview_ns,
+                                row - 1,
+                                match[1],
+                                {
+                                    end_col = match[2],
+                                    priority = 5000,
+                                    strict = false,
+                                    virt_text = { { head, "IncSearch" } },
+                                    virt_text_pos = "overlay",
+                                }
+                            )
+                        end
+                        if tail ~= "" then
+                            vim.api.nvim_buf_set_extmark(
+                                ctx.buf,
+                                preview_ns,
+                                row - 1,
+                                match[2],
+                                {
+                                    end_col = match[2],
+                                    priority = 5000,
+                                    strict = false,
+                                    virt_text = { { tail, "IncSearch" } },
+                                    virt_text_pos = "inline",
+                                }
+                            )
+                        end
                     end
                     opts = nil
                 else
