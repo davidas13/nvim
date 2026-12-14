@@ -819,6 +819,21 @@ function M.open(prefix)
     local selection = capture_selection()
     local parent_buf = vim.api.nvim_get_current_buf()
     local parent_line = vim.api.nvim_win_get_cursor(parent)[1]
+    -- Register insertion in the prompt reads the prompt buffer, so capture
+    -- the parent objects (% # word file line) while the parent is current.
+    local parent_context = {
+        percent = vim.fn.expand "%",
+        alternate = vim.fn.expand "#",
+        cword = vim.fn.expand "<cword>",
+        cWORD = vim.fn.expand "<cWORD>",
+        cfile = vim.fn.expand "<cfile>",
+        cline = vim.fn.getline ".",
+    }
+    local found_file = parent_context.cfile ~= ""
+            and vim.fn.findfile(parent_context.cfile)
+        or ""
+    parent_context.cfile_path = found_file ~= "" and found_file
+        or parent_context.cfile
     -- The statusline takes the last row while cmdheight is 1. Dropping it to 0
     -- frees the two bottom rows for the mirrored statusline and the input,
     -- stacked in the same order as the native cmdline.
@@ -1011,6 +1026,125 @@ function M.open(prefix)
         else
             win:execute "cancel"
         end
+    end, { buffer = win.buf, silent = true })
+    local function insert_at_cursor(text)
+        if
+            text == ""
+            or not win.win
+            or not vim.api.nvim_win_is_valid(win.win)
+        then
+            return
+        end
+        local cursor = vim.api.nvim_win_get_cursor(win.win)
+        local line = vim.api.nvim_buf_get_lines(
+            win.buf,
+            cursor[1] - 1,
+            cursor[1],
+            false
+        )[1] or ""
+        local col = cursor[2]
+        vim.api.nvim_buf_set_lines(
+            win.buf,
+            cursor[1] - 1,
+            cursor[1],
+            false,
+            { line:sub(1, col) .. text .. line:sub(col + 1) }
+        )
+        vim.api.nvim_win_set_cursor(win.win, { cursor[1], col + #text })
+    end
+    -- Percent, alternate file, and cursor objects come from the parent
+    -- snapshot. Other registers insert their text without line breaks, and
+    -- the expression register delegates to the prompt builtin.
+    vim.keymap.set("i", "<C-r>", function()
+        local reg = vim.fn.getcharstr()
+        if reg == "\27" then
+            return
+        end
+        if reg == "=" then
+            vim.api.nvim_feedkeys(
+                vim.api.nvim_replace_termcodes("<C-r>=", true, false, true),
+                "mt",
+                false
+            )
+            return
+        end
+        if reg == "\18" or reg == "\15" then
+            reg = vim.fn.getcharstr()
+            if reg == "\27" then
+                return
+            end
+        end
+        local text
+        if reg == "%" then
+            text = parent_context.percent
+        elseif reg == "#" then
+            text = parent_context.alternate
+        elseif reg == "\6" then
+            text = parent_context.cfile
+        elseif reg == "\16" then
+            text = parent_context.cfile_path
+        elseif reg == "\23" then
+            text = parent_context.cword
+        elseif reg == "\1" then
+            text = parent_context.cWORD
+        elseif reg == "\12" then
+            text = parent_context.cline
+        else
+            text = vim.fn.getreg(reg)
+        end
+        insert_at_cursor((text or ""):gsub("\n", ""))
+    end, { buffer = win.buf, silent = true })
+    -- Cmdline completion keys that Insert mode does not provide. Matches
+    -- come from the same whole-line completion as the popup.
+    local function completion_context()
+        local start = M.complete(1, "")
+        local col = vim.api.nvim_win_get_cursor(win.win)[2]
+        local line = vim.api.nvim_get_current_line()
+        local base = line:sub(start + 1, col)
+        return start, col, base, M.complete(0, base)
+    end
+    vim.keymap.set("i", "<C-l>", function()
+        local _, _, base, items = completion_context()
+        if #items == 0 then
+            return
+        end
+        local common = items[1]
+        for i = 2, #items do
+            local n = 0
+            while
+                n < #common
+                and common:sub(n + 1, n + 1) == items[i]:sub(n + 1, n + 1)
+            do
+                n = n + 1
+            end
+            common = common:sub(1, n)
+        end
+        if #common > #base then
+            insert_at_cursor(common:sub(#base + 1))
+        end
+    end, { buffer = win.buf, silent = true })
+    vim.keymap.set("i", "<C-d>", function()
+        local _, _, _, items = completion_context()
+        if #items > 0 then
+            vim.notify(table.concat(items, "  "))
+        end
+    end, { buffer = win.buf, silent = true })
+    vim.keymap.set("i", "<C-a>", function()
+        local start, col, _, items = completion_context()
+        if #items == 0 then
+            move_cursor(false)
+            return
+        end
+        local line = vim.api.nvim_get_current_line()
+        local joined = table.concat(items, " ")
+        vim.api.nvim_buf_set_lines(
+            win.buf,
+            0,
+            1,
+            false,
+            { line:sub(1, start) .. joined .. line:sub(col + 1) }
+        )
+        vim.api.nvim_win_set_cursor(win.win, { 1, start + #joined })
     end, { buffer = win.buf, silent = true })
     -- In Normal mode of the prompt, C-r would redo. Route it through Insert
     -- mode instead, where it inserts a register like the native cmdline.

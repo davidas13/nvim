@@ -433,25 +433,87 @@ describe("cmdline input", function()
         assert.is_nil(vim.g.cmdline_side, "cancel must not execute a command")
     end)
 
-    it("leaves insert-mode C-r to register insertion", function()
-        cmdline.open ""
-        for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "i")) do
-            assert.is_true(
-                map.lhs:lower() ~= "<c-r>",
-                "no insert mapping should shadow native <C-r> register insertion"
+    it(
+        "inserts registers and parent objects with C-r in insert mode",
+        function()
+            vim.fn.setreg("a", "REG_A_TEXT")
+            local parent = vim.api.nvim_create_buf(false, true)
+            vim.api.nvim_buf_set_name(parent, "cmdline-parent.txt")
+            vim.api.nvim_win_set_buf(0, parent)
+            vim.api.nvim_buf_set_lines(
+                parent,
+                0,
+                -1,
+                false,
+                { "edit somefile" }
+            )
+            vim.api.nvim_win_set_cursor(0, { 1, 10 })
+            cmdline.open ""
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "echo " })
+            vim.api.nvim_win_set_cursor(0, { 1, 5 })
+
+            keys "i<C-r>a"
+            assert.are.equal(
+                "echo REG_A_TEXT",
+                vim.api.nvim_get_current_line(),
+                "C-r a should insert the named register text"
+            )
+            -- The x feedkeys leave insert mode between calls, so re-enter
+            -- at the end of the line for each following insertion.
+            keys "A<C-r>%"
+            assert.are.equal(
+                "echo REG_A_TEXTcmdline-parent.txt",
+                vim.api.nvim_get_current_line(),
+                "C-r % should insert the parent buffer name"
+            )
+            keys "A<C-r><C-w>"
+            assert.are.equal(
+                "echo REG_A_TEXTcmdline-parent.txtsomefile",
+                vim.api.nvim_get_current_line(),
+                "C-r CTRL-W should insert the word under the parent cursor"
             )
         end
-        local normal_found = false
-        for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "n")) do
-            if map.lhs:lower() == "<c-r>" then
-                normal_found = true
+    )
+
+    it(
+        "completes with C-l, lists with C-d, and inserts all with C-a",
+        function()
+            local win = cmdline.open ""
+            vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "e tests/pl" })
+            vim.api.nvim_win_set_cursor(win.win, { 1, 10 })
+
+            keys "i<C-l>"
+            assert.are.equal(
+                "e tests/plenary/",
+                vim.api.nvim_get_current_line(),
+                "C-l should insert the longest common match part"
+            )
+
+            local messages = {}
+            local notify = vim.notify
+            vim.notify = function(message)
+                messages[#messages + 1] = message
             end
+            vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "e tests/pl" })
+            vim.api.nvim_win_set_cursor(win.win, { 1, 10 })
+            keys "i<C-d>"
+            vim.notify = notify
+            assert.is_truthy(
+                messages[1] and messages[1]:find("plenary", 1, true),
+                "C-d should list the matches, got: " .. vim.inspect(messages)
+            )
+
+            vim.api.nvim_buf_set_lines(win.buf, 0, -1, false, { "ech" })
+            vim.api.nvim_win_set_cursor(win.win, { 1, 3 })
+            keys "i<C-a>"
+            local all_matches = vim.api.nvim_get_current_line()
+            assert.is_true(
+                all_matches:find("echo echoerr echohl", 1, true) == 1,
+                "C-a should insert all matches in place of the pattern, got: "
+                    .. all_matches
+            )
         end
-        assert.is_true(
-            normal_found,
-            "normal mode should route C-r through insert register insertion"
-        )
-    end)
+    )
 
     it("confirms from visual mode", function()
         cmdline.open ""
