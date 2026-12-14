@@ -1562,6 +1562,77 @@ describe("cmdline input", function()
         )
     end)
 
+    it("peeks the lines of a typed range for plain commands", function()
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "b", "c", "d", "e" })
+        local parent = vim.api.nvim_get_current_buf()
+        local function peek_marks()
+            local found = {}
+            for _, mark in
+                ipairs(
+                    vim.api.nvim_buf_get_extmarks(
+                        parent,
+                        -1,
+                        0,
+                        -1,
+                        { details = true }
+                    )
+                )
+            do
+                if mark[4].hl_group == "CmdlineRangePeek" then
+                    found[#found + 1] = mark[2]
+                end
+            end
+            return found
+        end
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "2,4d" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { 1, 2, 3 },
+            peek_marks(),
+            "a 2,4 range should peek lines 2 to 4"
+        )
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%y" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { 0, 1, 2, 3, 4 },
+            peek_marks(),
+            "a percent range should peek the whole buffer"
+        )
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "/c/,$print" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            { 2, 3, 4 },
+            peek_marks(),
+            "a search address should peek from its match"
+        )
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "sort" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            {},
+            peek_marks(),
+            "a command without a range should not peek"
+        )
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "%s/a/X/" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        assert.are.same(
+            {},
+            peek_marks(),
+            "the substitute preview should take over from the peek"
+        )
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "2,4d" })
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        keys "<Esc><Esc>"
+        vim.wait(200, function()
+            return vim.bo.filetype ~= "snacks_input"
+        end)
+        assert.are.same(
+            {},
+            peek_marks(),
+            "closing the input should clear the peek"
+        )
+    end)
+
     it("previews a carriage return split in the replacement", function()
         vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo bar" })
         local parent = vim.api.nvim_get_current_buf()

@@ -908,6 +908,62 @@ local function clear_preview(buf)
     end
 end
 
+local peek_ns = vim.api.nvim_create_namespace "default.plugin.cmdline.peek"
+vim.api.nvim_set_hl(0, "CmdlineRangePeek", { link = "Visual", default = true })
+
+local function clear_peek(buf)
+    if vim.api.nvim_buf_is_valid(buf) then
+        vim.api.nvim_buf_clear_namespace(buf, peek_ns, 0, -1)
+    end
+end
+
+--- Highlight the lines a typed Ex range covers, for commands without their
+--- own preview. The selection replay already shows the marks range, so a
+--- range equal to it is skipped. nvim_parse_cmd resolves numbers, $,
+--- search addresses, and offsets, but fails on unset marks while the
+--- input is open, which falls back to the captured selection.
+---@param text string
+---@param buf integer
+---@param selection? {row1: integer, row2: integer}
+local function update_range_peek(text, buf, selection)
+    if not vim.api.nvim_buf_is_valid(buf) then
+        return
+    end
+    vim.api.nvim_buf_clear_namespace(buf, peek_ns, 0, -1)
+    -- Parse in the parent buffer context, or % and $ resolve against the
+    -- one-line prompt buffer.
+    local ok, parsed = vim.api.nvim_buf_call(buf, function()
+        return pcall(vim.api.nvim_parse_cmd, text, {})
+    end)
+    local first, last
+    if ok and parsed.range then
+        first, last = parsed.range[1], parsed.range[2]
+    elseif selection and text:match "^%s*'<,'>" then
+        first, last = selection.row1, selection.row2
+    else
+        return
+    end
+    if selection and first == selection.row1 and last == selection.row2 then
+        return
+    end
+    local linecount = vim.api.nvim_buf_line_count(buf)
+    first, last = math.max(first, 1), math.min(last, linecount)
+    if first > last then
+        return
+    end
+    for row = first, last do
+        local length = #(
+            vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
+        )
+        vim.api.nvim_buf_set_extmark(buf, peek_ns, row - 1, 0, {
+            end_col = math.max(length, 1),
+            hl_group = "CmdlineRangePeek",
+            priority = 4000,
+            strict = false,
+        })
+    end
+end
+
 --- Open the command line input, prefilled with an optional Ex range.
 ---@param prefix? string
 ---@return snacks.win?
@@ -968,6 +1024,7 @@ function M.open(prefix)
                 pcall(vim.api.nvim_del_autocmd, parent_closed_autocmd)
                 clear_selection(selection)
                 clear_preview(parent_buf)
+                clear_peek(parent_buf)
                 vim.o.cmdheight = cmdheight
                 if statusline and vim.api.nvim_win_is_valid(statusline) then
                     pcall(vim.api.nvim_win_close, statusline, true)
@@ -1026,6 +1083,9 @@ function M.open(prefix)
             )
         if pattern == nil or pattern == "" then
             paint_selection(selection)
+            update_range_peek(text, parent_buf, selection)
+        else
+            clear_peek(parent_buf)
         end
         update_preview(text, {
             buf = parent_buf,
