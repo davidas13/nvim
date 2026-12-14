@@ -2,7 +2,7 @@ local M = {
     -- General ------------------------------------------------------------- {{{
     ["snacks.nvim"] = {
         src = "https://github.com/folke/snacks.nvim",
-        version = "v2.31.0",
+        version = "v2.32.0",
     },
     ["blink.cmp"] = {
         src = "https://github.com/saghen/blink.cmp",
