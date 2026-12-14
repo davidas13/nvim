@@ -124,13 +124,21 @@ local function substitute_flags(text)
     if not after_replacement then
         return nil, nil
     end
-    return body:sub(after_replacement), replacement
+    -- Only the token right after the delimiter holds flags. A trailing
+    -- comment or a chained command must not contribute letters like the c
+    -- in "comment", which would switch execution into the queued mode.
+    return body:sub(after_replacement):match "^([%a]*%d*)", replacement
 end
 
 -- Native cmdlines also update the previous replacement used by tilde.
 -- CmdlineLeave still exposes the departed line through getcmdline.
 vim.api.nvim_create_autocmd("CmdlineLeave", {
     callback = function()
+        -- Only Ex cmdlines can hold a substitute. A search line that looks
+        -- like one, such as /s/a/b/, must not update the tilde replacement.
+        if vim.fn.getcmdtype() ~= ":" then
+            return
+        end
         local _, replacement = substitute_flags(vim.fn.getcmdline())
         if replacement ~= nil then
             last_replacement = replacement
@@ -1005,6 +1013,20 @@ function M.open(prefix)
         end
         local text = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
         cancelled_text = text
+        -- A substitute with a typed pattern previews its matches, and the
+        -- native cmdline drops the Visual highlight at that point. The
+        -- range highlight returns while the pattern is still empty.
+        clear_selection(selection)
+        local _, substitute_rest = text:match "^(.-)s([^%w%s].*)$"
+        local pattern = substitute_rest
+            and scan_segment(
+                substitute_rest:sub(2),
+                1,
+                substitute_rest:sub(1, 1)
+            )
+        if pattern == nil or pattern == "" then
+            paint_selection(selection)
+        end
         update_preview(text, {
             buf = parent_buf,
             first = selection and selection.row1 or parent_line,
@@ -1113,15 +1135,9 @@ function M.open(prefix)
     vim.keymap.set({ "i", "n" }, "<C-e>", function()
         move_cursor(true)
     end, { buffer = win.buf, silent = true })
-    -- One Esc cancels from Insert too, like the native cmdline. An open
-    -- completion popup takes the first Esc instead.
-    vim.keymap.set("i", "<Esc>", function()
-        if vim.fn.pumvisible() == 1 then
-            win:execute "cmp_close"
-        else
-            win:execute "cancel"
-        end
-    end, { buffer = win.buf, silent = true })
+    -- Esc keeps the prompt modal on purpose: Insert goes to Normal, where
+    -- motions, Visual selection, and a second Esc to cancel all work. C-c
+    -- is the one-key cancel, like the native cmdline.
     local function insert_at_cursor(text)
         if
             text == ""

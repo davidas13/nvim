@@ -372,17 +372,58 @@ describe("cmdline input", function()
             { "let g:cmdline_side = 1" }
         )
         keys "i<Esc>"
+        assert.are.equal(
+            "snacks_input",
+            vim.bo.filetype,
+            "the first Esc should keep the input open in Normal mode"
+        )
+        assert.are.equal(
+            "n",
+            vim.fn.mode(),
+            "the first Esc should leave Insert for Normal editing"
+        )
+        keys "<Esc>"
         vim.wait(200, function()
             return vim.bo.filetype ~= "snacks_input"
         end)
         assert.is_true(
             vim.bo.filetype ~= "snacks_input",
-            "one Esc in insert mode should close the input, actual filetype: "
+            "the second Esc in Normal mode should close the input, actual: "
                 .. vim.bo.filetype
         )
-        assert.is_nil(
-            vim.g.cmdline_side,
-            "cancel from insert mode must not execute the command"
+        assert.is_nil(vim.g.cmdline_side, "cancel must not execute the command")
+    end)
+
+    it("edits the command in Normal and Visual mode", function()
+        cmdline.open ""
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "echo hello" })
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        -- Normalize the mode in headless runs: enter Insert, then leave it
+        -- with Esc, so the following keys run in Normal mode.
+        keys "i<Esc>"
+        vim.wait(100)
+        keys "wdw"
+        assert.are.equal(
+            "echo ",
+            vim.api.nvim_get_current_line(),
+            "Normal-mode w then dw should delete the second word"
+        )
+        -- Visual mode inside the prompt selects and deletes the line.
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "abc" })
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        keys "v$d"
+        assert.are.equal(
+            "",
+            vim.api.nvim_get_current_line(),
+            "Visual selection inside the prompt should work"
+        )
+        -- Yank in Normal mode and put it back.
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { "echo" })
+        keys "yyp"
+        assert.are.equal(
+            "echo\necho",
+            table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"),
+            "yyp should duplicate the line inside the prompt"
         )
     end)
 
@@ -1389,6 +1430,65 @@ describe("cmdline input", function()
         )
     end)
 
+    it(
+        "drops the range highlight once a substitute pattern is typed",
+        function()
+            vim.api.nvim_buf_set_lines(
+                0,
+                0,
+                -1,
+                false,
+                { "local function a()", "local function b()", "local x = 1" }
+            )
+            local parent = vim.api.nvim_get_current_buf()
+            local function has_visual()
+                for _, mark in
+                    ipairs(
+                        vim.api.nvim_buf_get_extmarks(
+                            parent,
+                            -1,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                    )
+                do
+                    if mark[4].hl_group == "Visual" then
+                        return true
+                    end
+                end
+                return false
+            end
+            vim.api.nvim_win_set_cursor(0, { 1, 0 })
+            keys "Vj:"
+            vim.wait(200, function()
+                return vim.bo.filetype == "snacks_input"
+            end)
+            assert.is_true(
+                has_visual(),
+                "the range should be highlighted on open"
+            )
+            vim.api.nvim_buf_set_lines(
+                0,
+                0,
+                -1,
+                false,
+                { "'<,'>s,local function,test" }
+            )
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+            assert.is_false(
+                has_visual(),
+                "typing a substitute pattern should drop the range highlight"
+            )
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "'<,'>s," })
+            vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+            assert.is_true(
+                has_visual(),
+                "an empty pattern should bring the range highlight back"
+            )
+        end
+    )
+
     it("previews ranges built from named marks", function()
         vim.api.nvim_buf_set_lines(
             0,
@@ -1488,6 +1588,38 @@ describe("cmdline input", function()
             "b",
             split_text,
             "the part after \\r should hang below the match as a virtual line"
+        )
+    end)
+
+    it("substitutes a spaced pattern over the selection", function()
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "local function a()", "local function b()", "local x = 1" }
+        )
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+        keys "Vj:"
+        vim.wait(200, function()
+            return vim.bo.filetype == "snacks_input"
+        end)
+        vim.api.nvim_buf_set_lines(
+            0,
+            0,
+            -1,
+            false,
+            { "'<,'>s,local function,test" }
+        )
+        vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+        keys "<CR>"
+        vim.wait(200, function()
+            return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] == "test a()"
+        end)
+        assert.are.same(
+            { "test a()", "test b()", "local x = 1" },
+            vim.api.nvim_buf_get_lines(0, 0, -1, false),
+            "a pattern with a space should substitute across the selected lines"
         )
     end)
 
