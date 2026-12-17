@@ -1064,14 +1064,20 @@ function M.open(prefix)
     local cmdheight = vim.o.cmdheight
     vim.o.cmdheight = 0
     local statusline = open_statusline(parent)
+    -- Closing a window is blocked while the input closes (E565), and a
+    -- swallowed failure leaves the mirror covering the real statusline for
+    -- the rest of the session. Defer the close so it runs outside that lock.
+    local function close_statusline()
+        if statusline and vim.api.nvim_win_is_valid(statusline) then
+            pcall(vim.api.nvim_win_close, statusline, true)
+        end
+    end
     -- The mirrored statusline belongs to the parent window. Close it with
     -- the parent instead of painting a dead window until the input ends.
     local parent_closed_autocmd = vim.api.nvim_create_autocmd("WinClosed", {
         pattern = tostring(parent),
         callback = function()
-            if statusline and vim.api.nvim_win_is_valid(statusline) then
-                pcall(vim.api.nvim_win_close, statusline, true)
-            end
+            vim.schedule(close_statusline)
         end,
     })
     -- Last typed text, kept so a cancelled line can enter history like the
@@ -1091,9 +1097,7 @@ function M.open(prefix)
                 clear_preview(parent_buf)
                 clear_peek(parent_buf)
                 vim.o.cmdheight = cmdheight
-                if statusline and vim.api.nvim_win_is_valid(statusline) then
-                    pcall(vim.api.nvim_win_close, statusline, true)
-                end
+                vim.schedule(close_statusline)
             end,
         },
     }, function(text)
