@@ -7,7 +7,14 @@ local M = {}
 --- @return boolean ok
 --- @return string[] output Error lines when the command fails
 function M.run(args, input)
-    local result = vim.system(args, { text = true, stdin = input }):wait()
+    -- Ctrl-C interrupts the wait and raises, which would surface as a Lua
+    -- callback error from the timer that refreshed the signs.
+    local ok, result = pcall(function()
+        return vim.system(args, { text = true, stdin = input }):wait()
+    end)
+    if not ok then
+        return false, { tostring(result) }
+    end
     local out = vim.split(result.stdout or "", "\n")
     if out[#out] == "" then
         table.remove(out)
