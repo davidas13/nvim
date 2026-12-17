@@ -1112,7 +1112,18 @@ function M.open(prefix)
             -- it was closed while the input was open. Land on a window
             -- showing the parent buffer so the command acts there, and
             -- refuse to run it in some other buffer when none is left.
-            local target = vim.fn.win_findbuf(parent_buf)[1]
+            -- The parent itself wins over win_findbuf, which returns the
+            -- first window only and picks the wrong one when a split shows
+            -- the same buffer twice.
+            local target
+            if
+                vim.api.nvim_win_is_valid(parent)
+                and vim.api.nvim_win_get_buf(parent) == parent_buf
+            then
+                target = parent
+            else
+                target = vim.fn.win_findbuf(parent_buf)[1]
+            end
             if not target or not vim.api.nvim_win_is_valid(target) then
                 vim.notify(
                     "Parent window closed, command not executed",
