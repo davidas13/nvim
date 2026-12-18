@@ -50,9 +50,9 @@ the file Neovim asks once.
 
 Two traps:
 
-- The `:Config` command only shows a notification. Its `load_config`
-  helper is empty, so picking a profile there does not load it. Edit
-  `chosen_config` and restart.
+- A headless run loads the profile named in `chosen_config`. Restore
+  that file after a test that switches profiles, because the next run
+  starts from the other profile.
 - A plenary run can rewrite `nvim-pack-lock.json`. If `git status` shows
   it changed after tests, restore it with `git restore nvim-pack-lock.json`.
 

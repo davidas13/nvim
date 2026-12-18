@@ -6,9 +6,11 @@ ARCHITECTURE						*architecture*
 STARTUP							*architecture-startup*
 
 1. `init.lua` reads `stdpath("data") .. "/chosen_config"`, which holds
-   `default` or `minimal`, and calls `require` on it. Without the file, it
-   opens a picker. The `:Config` command reopens the picker, but the
-   selection does not load, because its `load_config` helper is empty.
+   `default` or `minimal`, and calls `require` on it. Without the file or
+   with an invalid value, it falls back to `default` for that session.
+   `:ProfileSwitch` writes the chosen name to the file and restarts. It
+   opens a floating picker when called without an argument. `:ProfileInfo`
+   shows the active profile, its plugins, and its keymaps.
 2. `lua/default/init.lua` loads `default.colorscheme`, then
    `default.config`, then `default.plugin`.
 3. `lua/default/config/init.lua` loads `option`, `autocmd`, and `keymap`,

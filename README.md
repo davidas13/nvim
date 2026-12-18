@@ -12,7 +12,7 @@ The first launch installs the plugins listed in `lua/specs.lua`. Pinned revision
 
 ## Choosing a profile
 
-`init.lua` reads the profile name from `stdpath("data") .. "/chosen_config"`, which holds `default` or `minimal`. Delete the file to be asked again on the next start. The `:Config` command opens the same picker, but it currently only shows a notification. Edit the file and restart to switch.
+`init.lua` reads the profile name from `stdpath("data") .. "/chosen_config"`, which holds `default` or `minimal`. A missing or invalid value falls back to `default`. Use `:ProfileSwitch` to change profile. Without an argument it opens a floating picker. With one, it takes the name directly, as in `:ProfileSwitch minimal`. Either way it writes the file and restarts. `:ProfileInfo` shows the active profile, its plugins, and its keymaps.
 
 ## Layout
 
