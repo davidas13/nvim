@@ -31,6 +31,11 @@ function M.state(bufnr)
     if path == "" then
         return
     end
+    -- Directory listings and other non-file buffers can have names inside
+    -- a repository. They have no file lines to sign, blame, or stage.
+    if vim.bo[bufnr].buftype ~= "" or vim.fn.isdirectory(path) == 1 then
+        return
+    end
     local dir = vim.fs.dirname(path)
     for _, marker in ipairs(markers) do
         if vim.fs.root(dir, marker[1]) then

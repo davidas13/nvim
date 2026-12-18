@@ -89,6 +89,31 @@ describe("vcssigns wiring", function()
         end
     )
 
+    it("should not attach to a non-file buffer inside a repository", function()
+        dir, bufnr = scratch("git", { "keep" })
+        local scratch_buf = bufnr
+        -- Directory listings (nvim.dir, netrw) are nowrite buffers
+        -- whose names resolve inside a repository.
+        bufnr = vim.api.nvim_create_buf(true, false)
+        vim.api.nvim_buf_set_name(bufnr, dir .. "/g.txt")
+        vim.bo[bufnr].buftype = "nowrite"
+        vim.api.nvim_set_current_buf(bufnr)
+
+        local _, name = vcssigns.state(bufnr)
+        assert.is_nil(name, "a non-file buffer has no lines to sign")
+
+        vcssigns.command { args = "refresh", range = 0 }
+        local map = vim.fn.maparg("<leader>ghs", "n", false, true)
+        assert.is_true(
+            vim.tbl_isempty(map),
+            "refresh installs no maps in a non-file buffer"
+        )
+
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+        bufnr = scratch_buf
+        vim.api.nvim_set_current_buf(bufnr)
+    end)
+
     for _, kind in ipairs { "git", "hg", "jj" } do
         it(
             "should attach the "
