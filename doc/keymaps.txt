@@ -1,0 +1,59 @@
+*keymaps.txt*	Global keymaps of this Neovim configuration.
+
+==============================================================================
+KEYMAPS							*keymaps*
+
+Global mappings live in `lua/default/config/keymap.lua`. Plugin-local
+mappings live next to their plugin under `lua/default/plugin/`. The leader
+key is <Space>, set in `lua/default/config/option.lua`.
+
+NORMAL MODE						*keymaps-normal*
+
+<Space><Esc>		Clear the search highlight.
+<Space>c		Close the current buffer, through snacks with a
+			:bdelete fallback.
+[d			Previous diagnostic.
+]d			Next diagnostic.
+<C-Up>			Grow the window height by 2.
+<C-Down>		Shrink the window height by 2.
+<C-Left>		Shrink the window width by 2.
+<C-Right>		Grow the window width by 2.
+<Space>:xu		Update plugins.
+<Space>:r		Restart Neovim.
+<Space>:bd		:bdelete
+<Space>:bw		:bwipeout
+
+TERMINAL MODE						*keymaps-terminal*
+
+<C-w>h			Leave terminal mode and move to the left window.
+<C-w>j			Leave terminal mode and move to the window below.
+<C-w>k			Leave terminal mode and move to the window above.
+<C-w>l			Leave terminal mode and move to the right window.
+<C-Up>			Grow the window height by 2.
+<C-Down>		Shrink the window height by 2.
+<C-Left>		Shrink the window width by 2.
+<C-Right>		Grow the window width by 2.
+
+NETRW							*keymaps-netrw*
+
+<Esc>			Close the netrw preview window (<C-w>z), only
+			when the filetype is netrw.
+
+COMMAND LINE						*keymaps-cmdline*
+
+No custom mappings. The native command line keeps its defaults.
+
+<C-f>			Open the command-line window.
+<C-a>			Insert all completion matches.
+<C-b>			Jump to the start of the line.
+<C-e>			Jump to the end of the line.
+<C-p> / <C-n>		Older / newer history entry.
+<S-Left> / <S-Right>	Move one WORD left or right.
+<C-r>			Insert a register.
+<C-w> / <C-u>		Delete the word, or the line part, before the
+			cursor.
+
+See |debugging| for inspecting a mapping, and |cmdline-editing| for the full
+native command line.
+
+ vim:tw=78:ts=8:ft=help:norl:

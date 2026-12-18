@@ -1,0 +1,83 @@
+*architecture.txt*	Load order and plugin modules of this Neovim configuration.
+
+==============================================================================
+ARCHITECTURE						*architecture*
+
+STARTUP							*architecture-startup*
+
+1. `init.lua` reads `stdpath("data") .. "/chosen_config"`, which holds
+   `default` or `minimal`, and calls `require` on it. Without the file, it
+   opens a picker. The `:Config` command reopens the picker, but the
+   selection does not load, because its `load_config` helper is empty.
+2. `lua/default/init.lua` loads `default.colorscheme`, then
+   `default.config`, then `default.plugin`.
+3. `lua/default/config/init.lua` loads `option`, `autocmd`, and `keymap`,
+   in that order. Options and the leader key must exist before mappings.
+4. `lua/default/plugin/init.lua` requires each plugin module in a fixed
+   order. The order matters when one plugin configures another, for
+   example `neoconf` before `astrolsp` for its lspconfig health check.
+
+The `minimal` profile reuses `default.colorscheme` and `default.config`,
+then loads `minimal.plugin`.
+
+PLUGIN MODULES						*architecture-plugins*
+
+Each name below lives at `lua/default/plugin/<name>` unless noted.
+
+flash			flash.nvim jumps and search motions.
+mini-ai			mini.ai text objects.
+mini-icons		mini.icons as the icon provider.
+mini-snippets		mini.snippets collection and expansion.
+mini-pairs		mini.pairs auto-pairing in insert mode.
+todo-comments		TODO-style keyword highlight and search.
+snacks			snacks input, debug, explorer, bufdelete, indent,
+			picker, notifier, toggle, and their keymaps.
+diff			Diff explorer commands and panels for diffs,
+			merges, compares, commits, and directory diffs.
+copy			File reference and unified diff copying, with a
+			picker and one-shot keymaps.
+vcssigns		Sign column, blame, hunk navigation, and word
+			diff over git, hg, and jj.
+grugfar			grug-far search and replace, on <leader>sr.
+mason			mason.nvim package management.
+dap			Debugger stack: mason-nvim-dap, nvim-dap,
+			dap-view, adapters, configurations, keymaps.
+treesitter-manager	Parser installation and management.
+blink			blink.cmp completion, cmdline, signature help,
+			snippets, fuzzy matching.
+astrolsp		LSP servers, capabilities, on_attach, autocmds,
+			commands, formatting, file operations.
+conform			Formatting, with formatters per filetype.
+which-key		Key hints, with the helix preset.
+lualine			Statusline sections and options.
+glsl-view		Shader preview through the `glslViewer` binary.
+fidget			LSP progress notifications.
+persistence		Session save and restore, with load and select
+			keymaps.
+render-markdown		In-buffer markdown rendering.
+obsidian		Notes support, loaded only inside a vault.
+quicker			Quickfix and location list UI.
+neoconf			Project-local LSP settings.
+open-selection		Edit a visual selection in place and write it
+			back.
+yazi			yazi file manager integration.
+overseer		Task runner.
+hlchunk			Chunk highlighting and indent guides.
+defold			Defold tooling, loaded only inside a
+			`game.project` root.
+marks-nvim		Marks and mark navigation.
+
+PLUGIN INSTALLS						*architecture-packs*
+
+`lua/specs.lua` holds the plugin specs. `vim.pack` installs them on the
+first launch and records the revisions in `nvim-pack-lock.json`.
+<leader>:xu runs `vim.pack.update`. A test run can rewrite the lock file,
+so restore it with `git restore nvim-pack-lock.json` when it changes on
+its own.
+
+TESTS							*architecture-tests*
+
+`tests/plenary` holds the plenary specs and `scripts` holds the headless
+harnesses. See |debugging| for how to run and extend them.
+
+ vim:tw=78:ts=8:ft=help:norl:

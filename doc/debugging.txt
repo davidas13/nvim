@@ -1,0 +1,122 @@
+*debugging.txt*	Finding and proving problems in this Neovim configuration.
+
+==============================================================================
+DEBUGGING						*debugging*
+
+Where to look when something in this configuration breaks, and how to
+prove it is fixed.
+
+RUN THE CHECK THAT FAILS					*debugging-checks*
+
+A plain `nvim --headless` exits 0 even when config loading fails, so use
+the smoke harness for load errors. It requires every module under
+`lua/default` and `lua/minimal` and prints the module that raised:
+
+	 nvim --headless '+luafile scripts/smoke.lua' +qa
+
+A plugin behaves wrong, run the plenary specs:
+
+	 nvim --headless -c 'PlenaryBustedDirectory tests/plenary/ {sequential = true}' -c 'qa!'
+
+To run one spec:
+
+	 nvim --headless -c 'PlenaryBustedFile tests/plenary/vcssigns_hunks_spec.lua' -c 'qa!'
+
+A failing spec prints the assertion line with the expected and actual
+values. Read that before opening the source.
+
+Formatting or parse error:
+
+	 stylua --check .
+
+Tabline rendering:
+
+	 nvim --headless '+luafile scripts/tabline-test.lua' +qa
+
+Diff explorer:
+
+	 nvim --headless '+luafile scripts/diff-test.lua' +qa!
+
+FIND OUT WHAT LOADED					*debugging-loaded*
+
+`init.lua` reads `stdpath("data") .. "/chosen_config"`, which holds
+`minimal` or `default`, then loads that profile with `require`. Without
+the file Neovim asks once.
+
+- `:scriptnames` lists every loaded file, in order.
+- `:verbose map <C-f>` shows a mapping and the file that defined it.
+- `:verbose set cedit?` does the same for an option.
+- `:checkhealth` reports missing binaries and broken providers.
+
+Two traps:
+
+- The `:Config` command only shows a notification. Its `load_config`
+  helper is empty, so picking a profile there does not load it. Edit
+  `chosen_config` and restart.
+- A plenary run can rewrite `nvim-pack-lock.json`. If `git status` shows
+  it changed after tests, restore it with `git restore nvim-pack-lock.json`.
+
+ISOLATE THE LAYER					*debugging-isolate*
+
+Work from the outside in, and stop at the first layer that already works.
+
+- `nvim --clean` skips your config. If the bug survives there, it is
+  Neovim or a terminal, not this repo.
+- `nvim --headless '+lua require "minimal"' +qa` loads one profile.
+- `nvim --headless '+lua require "default.plugin.vcssigns"' +qa` loads one
+  module.
+
+PROBE VALUES WITHOUT A UI				*debugging-probe*
+
+	 nvim --headless '+lua print(vim.inspect(vim.o.cedit))' +qa
+	 nvim --headless '+lua print(vim.inspect(vim.fn.maparg("<C-f>", "c")))' +qa
+
+This gives evidence for a claim like "the mapping is gone" or "the option
+is back to its default" without opening the editor. Quote the output when
+you report a fix.
+
+INSPECT WHILE RUNNING					*debugging-inspect*
+
+- `:messages` holds the recent notifications, and `:messages clear`
+  empties it.
+- `vim.notify` routes through the snacks notifier, so a notification that
+  never appears is worth chasing there.
+- `:lua =vim.inspect(value)` prints a value without leaving the editor.
+- `:echo &buftype` and `:set ft?` answer what the current buffer is.
+
+STARTUP AND SLOW PATHS					*debugging-startup*
+
+	 nvim --startuptime /tmp/nvim-start.log
+
+Read the log and sort by the time column. For a function, run
+`:profile start /tmp/profile.log`, then `:profile func *`, reproduce, and
+`:profile stop`.
+
+UI BEHAVIOR NEEDS A TERMINAL				*debugging-ui*
+
+Headless Neovim has no screen, so anything about windows, floats, the
+command line window, or cursor position is invisible there.
+`getcmdwintype()` returns empty in headless even with the default <C-f>,
+which means a headless probe cannot prove that a UI key is broken.
+
+Drive a real terminal instead:
+
+	 script -q /dev/null nvim
+
+Type the keys, watch the screen, and record the exact sequence that fails.
+
+LOCK A BUG WITH A TEST					*debugging-test*
+
+Turn the repro into a spec under `tests/plenary`. Run it first and watch
+it fail, then fix the code and run it again. A test that never went red
+proves nothing, especially when the fix touches key handling. Finish with
+the smoke harness and the full plenary run.
+
+LIMITS							*debugging-limits*
+
+- `stylua --check .` needs stylua on PATH. An agent session may not be
+  allowed to run it, so ask for it if the shell refuses.
+- Plenary specs install plugins with `vim.pack.add`, so the first run
+  needs the plugins already installed. One normal launch installs them.
+
+ vim:tw=78:ts=8:ft=help:norl:
